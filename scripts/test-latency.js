@@ -9,7 +9,8 @@ const { runCycle } = require("../src/index");
 const { ProductStorage } = require("../src/storage");
 const { ProductSender } = require("../src/product-sender");
 const { ValueWorker } = require("../src/value-worker");
-const { remainingScanDelayMs } = require("../src/scheduler");
+const { nextScanDelayMs, remainingScanDelayMs, updateAdaptiveState } = require("../src/scheduler");
+const { applyRuntimeSettings } = require("../src/runtime-config");
 const { FAST_PROFILE_ON, FAST_PROFILE_OFF, CONTROL_PROFILES } = require("../src/control-profiles");
 
 const logger = { info() {}, warn() {}, error() {}, debug() {} };
@@ -206,6 +207,20 @@ function testCadenceAndFastProfiles() {
   assert.equal(remainingScanDelayMs(8000, 12000), 0);
   assert.equal(remainingScanDelayMs(8000, 90000, 60000), 60000);
   assert.equal(remainingScanDelayMs(8000, -100), 8000);
+  const config = applyRuntimeSettings(loadConfig(), {
+    panic_mode: "false", panic_until_ms: "0", adaptive_scan_enabled: "true",
+    scan_interval_seconds: "8", scan_jitter_seconds: "0",
+    adaptive_idle_after_cycles: "2", adaptive_idle_interval_seconds: "8",
+    adaptive_active_cycles: "12", adaptive_active_interval_seconds: "6", adaptive_active_jitter_seconds: "0"
+  });
+  const state = { idleCycles: 0, activeCyclesRemaining: 0 };
+  assert.equal(nextScanDelayMs(config, state), 8000);
+  for (let cycle = 0; cycle < 2; cycle++) updateAdaptiveState(state, {}, config);
+  assert.equal(nextScanDelayMs(config, state), 8000);
+  updateAdaptiveState(state, { newProducts: 1 }, config);
+  assert.equal(nextScanDelayMs(config, state), 6000);
+  for (let cycle = 0; cycle < 12; cycle++) updateAdaptiveState(state, {}, config);
+  assert.equal(nextScanDelayMs(config, state), 8000);
   for (const profile of [FAST_PROFILE_ON, CONTROL_PROFILES.drop]) {
     assert.equal(profile.section_scan_concurrency, "2");
     assert.equal(profile.reuse_section_pages, "true");

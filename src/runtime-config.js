@@ -1,6 +1,7 @@
 "use strict";
 
 const CONTROL_OFFSET_KEY = "telegram_control_update_offset";
+const MIN_REGULAR_SCAN_INTERVAL_SECONDS = 8;
 
 const USER_SETTING_KEYS = [
   "control_language",
@@ -125,7 +126,11 @@ function applyRuntimeSettings(baseConfig, settings = {}) {
     );
   }
   if (settings.scan_interval_seconds !== undefined) {
-    config.scanIntervalSeconds = parseNumber(settings.scan_interval_seconds, config.scanIntervalSeconds, 10);
+    config.scanIntervalSeconds = parseNumber(
+      settings.scan_interval_seconds,
+      config.scanIntervalSeconds,
+      MIN_REGULAR_SCAN_INTERVAL_SECONDS
+    );
   }
   if (settings.scan_jitter_seconds !== undefined) {
     config.scanJitterSeconds = parseNumber(settings.scan_jitter_seconds, config.scanJitterSeconds, 0);
@@ -144,7 +149,7 @@ function applyRuntimeSettings(baseConfig, settings = {}) {
     config.adaptiveIdleIntervalSeconds = parseNumber(
       settings.adaptive_idle_interval_seconds,
       config.adaptiveIdleIntervalSeconds,
-      10
+      MIN_REGULAR_SCAN_INTERVAL_SECONDS
     );
   }
   if (settings.adaptive_active_cycles !== undefined) {
@@ -257,6 +262,7 @@ function applyRuntimeSettings(baseConfig, settings = {}) {
 module.exports = {
   applyRuntimeSettings,
   CONTROL_OFFSET_KEY,
+  MIN_REGULAR_SCAN_INTERVAL_SECONDS,
   normalizeLanguage,
   USER_SETTING_KEYS
 };

@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const dotenv = require("dotenv");
 const { parseTimeWindow } = require("./time-window");
+const { MIN_REGULAR_SCAN_INTERVAL_SECONDS } = require("./runtime-config");
 const { safeJsonParse } = require("./utils");
 
 dotenv.config({ quiet: true });
@@ -889,11 +890,15 @@ function loadConfig(overrides = {}) {
     telegramRequestRetries: parseNumber(readEnv("TELEGRAM_REQUEST_RETRIES", "2"), 2, 0),
     amazonVineBaseUrl,
     sections: loadSections(amazonVineBaseUrl),
-    scanIntervalSeconds: parseNumber(readEnv("SCAN_INTERVAL_SECONDS", "30"), 30, 10),
+    scanIntervalSeconds: parseNumber(
+      readEnv("SCAN_INTERVAL_SECONDS", "30"), 30, MIN_REGULAR_SCAN_INTERVAL_SECONDS
+    ),
     scanJitterSeconds: parseNumber(readEnv("SCAN_JITTER_SECONDS", "10"), 10, 0),
     adaptiveScanEnabled: parseBool(readEnv("ADAPTIVE_SCAN_ENABLED", "false"), false),
     adaptiveIdleAfterCycles: parseNumber(readEnv("ADAPTIVE_IDLE_AFTER_CYCLES", "5"), 5, 1),
-    adaptiveIdleIntervalSeconds: parseNumber(readEnv("ADAPTIVE_IDLE_INTERVAL_SECONDS", "60"), 60, 10),
+    adaptiveIdleIntervalSeconds: parseNumber(
+      readEnv("ADAPTIVE_IDLE_INTERVAL_SECONDS", "60"), 60, MIN_REGULAR_SCAN_INTERVAL_SECONDS
+    ),
     adaptiveActiveCycles: parseNumber(readEnv("ADAPTIVE_ACTIVE_CYCLES", "3"), 3, 1),
     adaptiveActiveIntervalSeconds: parseNumber(readEnv("ADAPTIVE_ACTIVE_INTERVAL_SECONDS", "15"), 15, 5),
     adaptiveActiveJitterSeconds: parseNumber(readEnv("ADAPTIVE_ACTIVE_JITTER_SECONDS", "3"), 3, 0),

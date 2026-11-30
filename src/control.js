@@ -6,7 +6,9 @@ const {
   notificationBlockers,
   notificationTriggers
 } = require("./notification-rules");
-const { CONTROL_OFFSET_KEY, normalizeLanguage, USER_SETTING_KEYS } = require("./runtime-config");
+const {
+  CONTROL_OFFSET_KEY, MIN_REGULAR_SCAN_INTERVAL_SECONDS, normalizeLanguage, USER_SETTING_KEYS
+} = require("./runtime-config");
 const { scoreProduct } = require("./scorer");
 const { sleep } = require("./utils");
 const {
@@ -671,7 +673,9 @@ class TelegramControl {
       return this.commandInterval("panic_scan_interval_seconds", "panic_scan_jitter_seconds", args, language, 5);
     }
     if (command === "/scan_interval") {
-      return this.commandInterval("scan_interval_seconds", "scan_jitter_seconds", args, language, 10);
+      return this.commandInterval(
+        "scan_interval_seconds", "scan_jitter_seconds", args, language, MIN_REGULAR_SCAN_INTERVAL_SECONDS
+      );
     }
     if (command === "/adaptive") {
       return this.commandAdaptive(args, language);
@@ -974,7 +978,7 @@ class TelegramControl {
     }
 
     const idleAfter = parseNumberArg(args[0], { min: 1, integer: true });
-    const idleInterval = parseNumberArg(args[1], { min: 10, integer: true });
+    const idleInterval = parseNumberArg(args[1], { min: MIN_REGULAR_SCAN_INTERVAL_SECONDS, integer: true });
     const activeCycles = parseNumberArg(args[2], { min: 1, integer: true });
     const activeInterval = parseNumberArg(args[3], { min: 5, integer: true });
     const activeJitter = parseNumberArg(args[4] === undefined ? "0" : args[4], { min: 0, integer: true });

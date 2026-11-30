@@ -818,6 +818,9 @@ async function testTelegramControlCommands() {
   assert.equal(settings.strict_max_negative_signals, "1");
   assert.match(await control.executeCommand("/adaptive on"), /adaptive_scan_enabled=true/);
   assert.equal(settings.adaptive_scan_enabled, "true");
+  assert.match(await control.executeCommand("/scan_interval 8 0"), /scan_interval_seconds=8/);
+  assert.match(await control.executeCommand("/adaptive 2 8 12 6 0"), /idle=8s.*active=6s/);
+  assert.equal(settings.adaptive_idle_interval_seconds, "8");
   assert.match(await control.executeCommand("/adaptive 4 45 4 12 2"), /idle_after=4/);
   assert.equal(settings.adaptive_idle_after_cycles, "4");
   assert.equal(settings.adaptive_idle_interval_seconds, "45");
