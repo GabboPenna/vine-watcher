@@ -8,6 +8,7 @@ It is designed to help you notice products in Amazon Vine, not to automate order
 
 - Open configured Amazon Vine section URLs.
 - Read product cards from the page DOM.
+- In hybrid mode, inspect the current listing response in memory and reuse previously verified browser data for unchanged sections. Never replace a failed session or challenge with a saved result.
 - Read Vine detail metadata for products being evaluated for notification, with per-cycle limits.
 - Store seen product metadata in a local SQLite database.
 - Send Telegram notifications for products matching your scoring rules.

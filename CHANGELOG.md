@@ -6,6 +6,25 @@ This project uses semantic versioning.
 
 ## Unreleased
 
+## [0.9.0] - 2026-12-30
+
+### Added
+
+- Hybrid scanning for all configured sections. Unchanged listings can reuse verified browser data while scoring, inventory and notifications continue on each cycle.
+- Scanner mode and render/reuse counters in the health API and Prometheus metrics.
+- Local Chromium tests and a [guide to scanning, upgrades and rollback](docs/SCANNER.md).
+
+### Changed
+
+- Fresh example configurations and the Debian installer select hybrid mode. Existing configurations without `SCANNER_MODE` keep browser mode.
+- Regular and adaptive idle scan intervals now accept a minimum of eight seconds.
+- Updated HTML parsing dependencies. Use Node.js 20.19+ or 22.12+ on those release lines.
+
+### Fixed
+
+- Start the Docker service from the application directory, and limit build and installer inputs to the application files.
+- Keep the input prompt newline out of the Telegram token written by the Debian installer.
+
 ## [0.8.1] - 2026-10-28
 
 ### Changed

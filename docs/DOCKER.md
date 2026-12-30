@@ -9,7 +9,7 @@ The stack has two services:
 
 ## Configure
 
-Application config:
+From a checkout of the repository, create the application config once. Fill in [Telegram credentials](CONFIGURATION.md#telegram) and check the Vine URL. The example uses [hybrid scanning](SCANNER.md).
 
 ```bash
 cp .env.example .env
@@ -20,30 +20,29 @@ Docker Compose wrapper settings are optional. Use them only when you want to ove
 
 ```bash
 cp compose.env.example .compose.env
-docker compose --env-file .compose.env up -d watcher
+docker compose --env-file .compose.env config --quiet
 ```
 
-Application settings stay in `.env`; `.compose.env` only controls Compose-level behavior.
+Application settings stay in `.env`; `.compose.env` only controls Compose-level behavior. If using the optional file, include `--env-file .compose.env` on each Compose command below.
 
 ## Build and Run From Source
 
 ```bash
-docker compose build
-docker compose up -d watcher
-docker compose logs -f watcher
+export VINE_WATCHER_IMAGE=vine-watcher:local
+docker compose --profile login build
 ```
 
 ## Use the Published Image
 
 ```bash
-docker pull gabrielepennacchia/vine-watcher:latest
-docker compose up -d watcher
+docker compose --profile login pull
 ```
 
 To pin a release:
 
 ```bash
-VINE_WATCHER_IMAGE=gabrielepennacchia/vine-watcher:0.7.0 docker compose up -d watcher
+export VINE_WATCHER_IMAGE=gabrielepennacchia/vine-watcher:0.9.0
+docker compose --profile login pull
 ```
 
 ## Manual Amazon Login
@@ -60,20 +59,34 @@ Start the temporary noVNC login container:
 docker compose --profile login up login
 ```
 
-Open the printed noVNC URL and complete Amazon login manually.
+Open the printed noVNC URL and complete Amazon login manually. The default binding is on the Docker host's loopback interface. For a remote Docker host, use `ssh -L 6080:127.0.0.1:6080 user@host` and open the printed localhost URL on your computer.
 
 When Vine is visible and stable, run this in a second terminal:
 
 ```bash
-npm run docker:login:finish
+docker compose --profile login exec login touch /tmp/vine-watcher-login/done
 ```
 
-Then start the watcher again:
+Wait for the login container to exit. Preview one scan, then start the watcher. No host Node.js installation is needed.
 
 ```bash
+docker compose run --rm --no-deps watcher xvfb-run -a npm run dry-run:once
 docker compose up -d watcher
 docker compose logs -f watcher
 ```
+
+## Upgrading
+
+Use the same Compose project and named volume. Stop the service and back up the volume and `.env` first. Do not run `down -v`. Update your checkout, then set `SCANNER_MODE=hybrid` in the active `.env` to opt in.
+
+```bash
+docker compose stop watcher
+docker compose --profile login pull
+docker compose up -d --force-recreate watcher
+docker compose logs -f watcher
+```
+
+For a local build, replace the pull with the build command above. If you have pinned the image, change the tag before pulling. [Verify reuse or switch back](SCANNER.md#checking-the-result).
 
 ## Data
 
@@ -126,7 +139,7 @@ npm run docker:login:finish
 
 ## Image Publishing
 
-The Docker workflow validates image changes on pull requests and publishes to Docker Hub only when a semver tag such as `v0.7.0` is pushed. Main-branch CI remains separate, avoiding a duplicate image build when a release commit and tag are pushed together.
+The Docker workflow validates image changes on pull requests and publishes to Docker Hub only when a semver tag such as `v0.9.0` is pushed. Main-branch CI remains separate, avoiding a duplicate image build when a release commit and tag are pushed together.
 
 Required GitHub repository secrets:
 
@@ -139,8 +152,8 @@ Optional repository variable:
 
 Release tags publish:
 
-- `0.7.0`
-- `0.7`
+- `0.9.0`
+- `0.9`
 - `0`
 - `latest`
 - `sha-<commit>`

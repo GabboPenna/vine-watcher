@@ -43,6 +43,7 @@ function isBrowserClosedError(error) {
 }
 
 function isRetryableSectionError(error) {
+  if (error?.details?.retryable === false) return false;
   if (error instanceof SectionScanTimeoutError || error instanceof SectionPageInvalidError) {
     return true;
   }
@@ -159,12 +160,17 @@ function classifySessionStatus(status, sectionName = "Vine") {
 }
 
 class VineScanner {
-  constructor({ context, config, logger }) {
+  constructor({ context, config, logger, stats = { reused: 0, rendered: 0 } }) {
     this.context = context;
     this.config = config;
     this.logger = logger;
     this.sectionPages = new Map();
     this.activeScanPages = new Set();
+    this.stats = stats;
+    if (config?.scannerMode === "hybrid" && typeof context?.newCDPSession === "function") {
+      const { HybridScanner } = require("./hybrid");
+      this.hybrid = new HybridScanner(context, stats);
+    }
   }
 
   async scanAllSections() {
@@ -234,7 +240,10 @@ class VineScanner {
     });
 
     try {
-      return await Promise.race([this.scanSectionWithPage(section, page), watchdog]);
+      const render = () => this.scanSectionWithPage(section, page);
+      const products = await Promise.race([this.hybrid ? this.hybrid.scan(section, page, render) : render(), watchdog]);
+      if (!this.hybrid) this.stats.rendered++;
+      return products;
     } catch (error) {
       if (reusePage) {
         await this.discardSectionPage(section, page);

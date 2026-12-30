@@ -36,10 +36,10 @@ function isAuthorized(request, token) {
   }
 }
 
-function metricLine(name, value, help = "") {
+function metricLine(name, value, help = "", type = "gauge") {
   const numeric = Number(value);
   const safeValue = Number.isFinite(numeric) ? numeric : 0;
-  return `${help ? `# HELP ${name} ${help}\n# TYPE ${name} gauge\n` : ""}${name} ${safeValue}\n`;
+  return `${help ? `# HELP ${name} ${help}\n# TYPE ${name} ${type}\n` : ""}${name} ${safeValue}\n`;
 }
 
 function metricsText(stats, status) {
@@ -55,6 +55,8 @@ function metricsText(stats, status) {
     metricLine("vine_watcher_value_lookup_pending", totals.value_lookup_pending, "Products waiting for a Vine value"),
     metricLine("vine_watcher_scan_cycles_total", scanCycles.total, "Saved scan cycles"),
     metricLine("vine_watcher_scan_cycles_failed", scanCycles.failed, "Failed scan cycles"),
+    metricLine("vine_watcher_sections_rendered_total", status.scanner?.rendered, "Successful browser reads since startup", "counter"),
+    metricLine("vine_watcher_sections_reused_total", status.scanner?.reused, "Verified listings reused since startup", "counter"),
     metricLine("vine_watcher_last_cycle_scanned", lastCycle.scanned, "Products scanned in the latest cycle"),
     metricLine("vine_watcher_last_cycle_new", lastCycle.newProducts, "New products found in the latest cycle"),
     metricLine("vine_watcher_last_cycle_notified", lastCycle.notified, "Notifications sent in the latest cycle"),
@@ -117,6 +119,7 @@ function startHealthServer({ config, storage, getStatus, logger, version = "" })
         successAgeSeconds: successAgeMs === null ? null : Math.round(successAgeMs / 1000),
         memory: status.memory || null,
         valueWorker: status.valueWorker || null,
+        scanner: status.scanner || null,
         stats: stats.totals || {}
       });
       return;

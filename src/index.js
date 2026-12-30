@@ -128,6 +128,7 @@ function safeConfigSnapshot(config) {
     sectionNavigationRetries: config.sectionNavigationRetries,
     transientScanMaxFailures: config.transientScanMaxFailures,
     sectionScanConcurrency: config.sectionScanConcurrency,
+    scannerMode: config.scannerMode,
     reuseSectionPages: config.reuseSectionPages,
     browserMemoryRecycleMinGrowthMb: config.browserMemoryRecycleMinGrowthMb,
     detailValueLookupEnabled: config.detailValueLookupEnabled,
@@ -543,6 +544,7 @@ async function main() {
   const telegram = new TelegramClient(baseConfig, logger.child("telegram"));
   const runtimeStatus = {
     startedAt: Date.now(),
+    scanner: { mode: baseConfig.scannerMode, rendered: 0, reused: 0 },
     lastSuccessfulCycleAt: 0,
     lastCycle: null,
     memory: null
@@ -641,6 +643,7 @@ async function main() {
     }
     scanner = new VineScanner({
       context,
+      stats: runtimeStatus.scanner,
       config: effectiveConfig,
       logger: logger.child("scanner")
     });
@@ -726,6 +729,7 @@ async function main() {
     await control.start();
   }
 
+  logger.info(`Scanner mode: ${effectiveConfig.scannerMode}`);
   logger.info(`Configured sections: ${effectiveConfig.sections.map((section) => section.name).join(", ")}`);
   if (effectiveConfig.panicMode || effectiveConfig.panicUntilMs) {
     const until = effectiveConfig.panicUntilMs ? new Date(effectiveConfig.panicUntilMs).toISOString() : "manual stop";

@@ -42,6 +42,9 @@ function isForbiddenTrackedPath(file) {
   if (path.basename(normalized).startsWith(".env")) {
     return true;
   }
+  if (/^private[^/]*\//i.test(normalized) || normalized === ".compose.env") {
+    return true;
+  }
   if (normalized.startsWith("data/") && !allowedDataFiles.has(normalized)) {
     return true;
   }

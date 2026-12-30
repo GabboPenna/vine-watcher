@@ -15,6 +15,12 @@ Section "Additional items" scanned: N product candidates
 Cycle complete: scanned=N new=N notified=N max_score=N
 ```
 
+## Hybrid Mode Is Not Reusing Listings
+
+Check the startup line for `Scanner mode: hybrid`. An existing configuration without `SCANNER_MODE` uses `browser`. Restart systemd or recreate the Compose container after editing the active configuration.
+
+Compare `scanner.reused` and `scanner.rendered` in `/health` after several continuous cycles. The first cycle after a browser restart, changing pages and ambiguous HTML all require rendering. One-shot runs do not share snapshots. If data appears stale, [switch to browser mode](SCANNER.md#switching-back) and compare the same section without removing the database or profile.
+
 ## Telegram Works, But No Notifications Arrive
 
 Check what the watcher is seeing:
@@ -119,6 +125,8 @@ Manual login:
 ```bash
 docker compose stop watcher
 docker compose --profile login up login
-npm run docker:login:finish
+# In a second terminal:
+docker compose --profile login exec login touch /tmp/vine-watcher-login/done
+# Wait for the login container to exit.
 docker compose up -d watcher
 ```

@@ -7,6 +7,25 @@ Local Amazon Vine watcher with Telegram notifications.
 
 Vine Watcher monitors the Amazon Vine sections already available to your logged-in account and sends Telegram alerts when a newly seen product looks interesting. It is a read-only notification service, not an ordering bot.
 
+**New in 0.9.0:** the hybrid scanner checks each listing response before asking Chromium to render it. On quiet days this saves work without changing your scan interval. Chromium is still required. [How it works](docs/SCANNER.md) · [Upgrade an existing installation](docs/SCANNER.md#upgrading-from-08x)
+
+## From Login to Alert
+
+```mermaid
+flowchart LR
+  A[Manual login] --> B[Persistent Chromium profile]
+  B --> C[Scan each enabled section]
+  C --> D{Verified and unchanged?}
+  D -->|Yes| E[Reuse browser data]
+  D -->|No| F[Read the rendered page]
+  E --> G[Score and update SQLite]
+  F --> G
+  G -->|New match| H[Telegram alert]
+  H -->|Value found later| I[Update the message]
+```
+
+In browser mode every scan reads the rendered page. Login prompts, challenges and failed requests never qualify for reuse.
+
 ## What It Does
 
 - Watches configured Amazon Vine queues with Playwright and Chromium.
@@ -42,6 +61,8 @@ Read the full policy in [docs/SAFETY.md](docs/SAFETY.md).
 
 ## Quick Start
 
+You need access to Vine, a Telegram bot token and your chat ID. [Set up Telegram](docs/CONFIGURATION.md#telegram), then choose **one** installation method. Never open the same Chromium profile in two processes.
+
 ### Debian
 
 ```bash
@@ -50,7 +71,14 @@ cd vine-watcher
 sudo bash scripts/install-debian.sh
 ```
 
-The installer guides package installation, `.env` creation, Telegram testing, systemd setup, and the manual Amazon login step.
+The installer sets up Node.js, Chromium, Telegram and systemd. Complete [manual login](docs/INSTALL_DEBIAN.md#amazon-login), then preview a scan before starting the service:
+
+```bash
+cd /opt/vine-watcher-telegram
+sudo -u vinewatcher -H xvfb-run -a env HEADLESS=false npm run dry-run:once
+sudo systemctl start vine-watcher.service
+journalctl -u vine-watcher.service -f
+```
 
 Detailed guide: [docs/INSTALL_DEBIAN.md](docs/INSTALL_DEBIAN.md)
 
@@ -61,29 +89,28 @@ git clone https://github.com/GabboPenna/vine-watcher.git
 cd vine-watcher
 cp .env.example .env
 nano .env
-docker compose up -d watcher
+docker compose --profile login pull
+docker compose --profile login up login
 ```
 
-For first login, stop the watcher and use the temporary noVNC helper:
+Enter the bot token and chat ID in `.env`. Open the noVNC link printed by the login container and sign in to Amazon yourself. Once the Vine page appears, run in another terminal in the same folder:
 
 ```bash
-docker compose stop watcher
-docker compose --profile login up login
+bash scripts/docker-login-finish.sh
+# Wait for the login container to exit before opening the profile again.
+docker compose run --rm --no-deps watcher xvfb-run -a npm run dry-run:once
+docker compose up -d watcher
+docker compose logs -f watcher
 ```
 
 Detailed guide: [docs/DOCKER.md](docs/DOCKER.md)
 
 ## Configuration
 
-Start from:
+Settings in the example file (keep your existing `.env` when upgrading):
 
 ```bash
-cp .env.example .env
-```
-
-Important defaults:
-
-```bash
+SCANNER_MODE=hybrid
 SCAN_INTERVAL_SECONDS=30
 SCAN_JITTER_SECONDS=10
 ADAPTIVE_SCAN_ENABLED=false
@@ -211,6 +238,7 @@ npm run test:telegram        # send Telegram test message
 npm run stats                # show SQLite stats
 npm run export:csv           # export products to CSV
 npm run validate             # syntax, bash, tests, secrets, release metadata
+npm run test:browser         # local Chromium scanner tests, no Amazon account
 npm run docker:up            # start Docker watcher
 npm run docker:login         # start Docker noVNC login helper
 ```
@@ -223,7 +251,7 @@ Published image:
 docker pull gabrielepennacchia/vine-watcher:latest
 ```
 
-Release tags are published from semver Git tags such as `v0.7.0`.
+Release tags are published from semver Git tags such as `v0.9.0`.
 
 ## Project Layout
 

@@ -46,7 +46,7 @@ jobs:
         run: >-
           docker run --rm --cap-drop ALL --security-opt no-new-privileges
           --shm-size 1g vine-watcher:ci bash -lc
-          'npm run validate && xvfb-run -a npm run smoke:browser'
+          'npm run validate && xvfb-run -a npm run smoke:browser && npm run test:browser'
 
   publish-dockerhub:
     name: Publish Docker Hub image
