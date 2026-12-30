@@ -841,6 +841,9 @@ function validateConfig(config) {
   if (config.telegramControlEnabled && (!config.telegramBotToken || !config.telegramChatId)) {
     errors.push("Telegram control requires TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID");
   }
+  if (!["browser", "hybrid"].includes(config.scannerMode)) {
+    errors.push("SCANNER_MODE must be browser or hybrid");
+  }
   if (!Number.isInteger(config.sectionScanConcurrency) || config.sectionScanConcurrency < 1 || config.sectionScanConcurrency > 4) {
     errors.push("SECTION_SCAN_CONCURRENCY must be an integer between 1 and 4");
   }
@@ -890,6 +893,7 @@ function loadConfig(overrides = {}) {
     telegramRequestRetries: parseNumber(readEnv("TELEGRAM_REQUEST_RETRIES", "2"), 2, 0),
     amazonVineBaseUrl,
     sections: loadSections(amazonVineBaseUrl),
+    scannerMode: readEnv("SCANNER_MODE", "browser").trim().toLowerCase(),
     scanIntervalSeconds: parseNumber(
       readEnv("SCAN_INTERVAL_SECONDS", "30"), 30, MIN_REGULAR_SCAN_INTERVAL_SECONDS
     ),

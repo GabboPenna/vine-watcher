@@ -20,6 +20,7 @@ LABEL org.opencontainers.image.source="https://github.com/GabboPenna/vine-watche
 LABEL org.opencontainers.image.licenses="MIT"
 
 ENV NODE_ENV=production \
+    APP_DIR=/app \
     PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
     DATABASE_PATH=/data/vine-watcher.sqlite \
     PLAYWRIGHT_USER_DATA_DIR=/data/chromium-profile \

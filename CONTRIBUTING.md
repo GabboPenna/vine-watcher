@@ -27,9 +27,13 @@ Read [docs/SAFETY.md](docs/SAFETY.md) before proposing behavior changes.
 
 ## Local Validation
 
+Use Node.js 22 LTS (22.12 or newer) or Node.js 20.19+. The scanner integration tests use a temporary Chromium profile and a loopback server. Do not provide login details or point them at a running instance.
+
 ```bash
 npm ci
 npm run validate
+npx playwright install chromium
+npm run test:browser
 ```
 
 If you do not have Node.js locally, use Docker:

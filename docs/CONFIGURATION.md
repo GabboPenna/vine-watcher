@@ -138,11 +138,14 @@ SECTIONS_JSON=[{"name":"Only recommended","url":"https://www.amazon.it/vine/vine
 
 ## Scanner
 
+Set `SCANNER_MODE=hybrid` to skip rendering verified, unchanged listings, or `SCANNER_MODE=browser` to render every page. New examples and the Debian installer use hybrid mode. An omitted setting keeps browser mode for compatibility. Restart after changing it. [Scanner flow, limitations, metrics and rollback](SCANNER.md).
+
 Since 0.8.0, scan intervals are measured from the start of one cycle to the next. With a 20-second interval and 4 seconds of work, the next scan waits about 16 seconds. Jitter and adaptive/panic intervals follow the same rule. A cycle that takes longer than its interval finishes before the next starts; cycles never overlap or accumulate catch-up runs. Error backoff remains a full pause after the failed cycle.
 
 The regular and adaptive idle intervals accept a minimum of 8 seconds. The adaptive active interval accepts a minimum of 5 seconds.
 
 ```bash
+SCANNER_MODE=hybrid
 SCAN_INTERVAL_SECONDS=30
 SCAN_JITTER_SECONDS=10
 ADAPTIVE_SCAN_ENABLED=false

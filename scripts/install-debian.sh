@@ -5,7 +5,6 @@ APP_NAME="vine-watcher-telegram"
 INSTALL_DIR="${INSTALL_DIR:-/opt/vine-watcher-telegram}"
 SERVICE_USER="${SERVICE_USER:-vinewatcher}"
 SERVICE_GROUP=""
-NODE_MAJOR_MIN=20
 
 say() {
   printf "\n==> %s\n" "$1"
@@ -33,7 +32,7 @@ prompt_secret() {
   local label="$1"
   local value
   read -r -s -p "$label: " value
-  echo
+  echo >&2
   printf "%s" "$value"
 }
 
@@ -74,10 +73,13 @@ install_base_packages() {
     ca-certificates curl git sqlite3 nodejs npm build-essential python3 xvfb xauth
 }
 
+supported_node() {
+  node -e 'const [major, minor] = process.versions.node.split(".").map(Number);
+    process.exit(major > 22 || (major === 22 && minor >= 12) || (major === 20 && minor >= 19) ? 0 : 1)' 2>/dev/null
+}
+
 ensure_node() {
-  local major
-  major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-  if [ "$major" -ge "$NODE_MAJOR_MIN" ]; then
+  if supported_node; then
     echo "Node.js $(node --version) is ready."
     return
   fi
@@ -85,8 +87,7 @@ ensure_node() {
   say "Installing Node.js LTS from NodeSource"
   curl -fsSL https://deb.nodesource.com/setup_lts.x | bash -
   DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
-  major="$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
-  [ "$major" -ge "$NODE_MAJOR_MIN" ] || die "Node.js >= ${NODE_MAJOR_MIN} is required."
+  supported_node || die "Node.js 20.19.x or >= 22.12.0 is required."
 }
 
 create_user() {
@@ -107,14 +108,10 @@ copy_project() {
     systemctl stop vine-watcher.service || true
   fi
   mkdir -p "$INSTALL_DIR"
-  tar \
-    --exclude='.git' \
-    --exclude='node_modules' \
-    --exclude='.env' \
-    --exclude='data/chromium-profile' \
-    --exclude='data/*.sqlite' \
-    --exclude='data/*.sqlite-*' \
-    -C "$source_dir" -cf - . | tar -C "$INSTALL_DIR" -xf -
+  tar -C "$source_dir" -cf - package.json package-lock.json .env.example \
+    src scripts systemd test-fixtures docs LICENSE README.md CHANGELOG.md SECURITY.md \
+    | tar -C "$INSTALL_DIR" -xf -
+  mkdir -p "$INSTALL_DIR/data"
   chmod 755 "${INSTALL_DIR}/scripts/"*.sh
   chown -R "$SERVICE_USER:$SERVICE_GROUP" "$INSTALL_DIR" "/var/lib/${SERVICE_USER}"
 }
@@ -166,6 +163,7 @@ TELEGRAM_REQUEST_TIMEOUT_SECONDS=15
 TELEGRAM_REQUEST_RETRIES=2
 AMAZON_VINE_BASE_URL=${vine_url}
 SCAN_ALL_ITEMS=false
+SCANNER_MODE=hybrid
 SCAN_INTERVAL_SECONDS=${scan_interval}
 SCAN_JITTER_SECONDS=${scan_jitter}
 ADAPTIVE_SCAN_ENABLED=false
@@ -272,9 +270,9 @@ final_steps() {
   echo "  # open the printed URL, complete Amazon login"
   echo "  sudo ${INSTALL_DIR}/scripts/server-login.sh finish"
   echo
-  echo "Then run one scan and start the service:"
+  echo "Then preview one scan and start the service:"
   echo "  cd ${INSTALL_DIR}"
-  echo "  sudo -u ${SERVICE_USER} -H npm run once"
+  echo "  sudo -u ${SERVICE_USER} -H xvfb-run -a env HEADLESS=false npm run dry-run:once"
   echo "  sudo systemctl start vine-watcher.service"
   echo "  journalctl -u vine-watcher.service -f"
 }

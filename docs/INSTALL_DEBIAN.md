@@ -29,9 +29,22 @@ The installer handles:
 - portable validation before handoff
 - a hardened service unit with writable access limited to runtime data and the service home
 
-The installer never asks for your Amazon password. Amazon login is always manual.
+The installer never asks for your Amazon password. Amazon login is always manual. A fresh configuration enables [hybrid scanning](SCANNER.md). If you used the installer, skip the manual install and go straight to [Amazon login](#amazon-login), then [first scan](#first-scan). The systemd unit is already installed.
+
+## Upgrading
+
+Stop the service and back up the installed `.env`, database and browser profile. From a separate, updated source checkout run the installer with the **same installation directory and service account** as before:
+
+```bash
+sudo systemctl stop vine-watcher.service
+sudo bash scripts/install-debian.sh
+```
+
+Answer **No** when asked to replace the existing `.env`. To opt in, edit the installed file (default `/opt/vine-watcher-telegram/.env`) and add `SCANNER_MODE=hybrid`. Start the service with `sudo systemctl start vine-watcher.service` and [check the counters](SCANNER.md#checking-the-result). Repeat login only if the session requires attention.
 
 ## Manual Install
+
+Use Node.js 20.19+ or 22.12+ on the respective release lines. Check `node --version` before installing dependencies. If your distribution provides an older version, use the guided installer.
 
 ```bash
 sudo apt update
@@ -41,7 +54,9 @@ sudo useradd --system --user-group --create-home --home-dir /var/lib/vinewatcher
 sudo mkdir -p /opt/vine-watcher-telegram
 sudo chown -R vinewatcher:vinewatcher /opt/vine-watcher-telegram /var/lib/vinewatcher
 
-sudo cp -a . /opt/vine-watcher-telegram/
+git archive HEAD | sudo tar -x -C /opt/vine-watcher-telegram
+sudo chown -R vinewatcher:vinewatcher /opt/vine-watcher-telegram
+sudo chmod 755 /opt/vine-watcher-telegram/scripts/*.sh
 cd /opt/vine-watcher-telegram
 
 sudo -u vinewatcher npm ci --loglevel=error
@@ -93,7 +108,7 @@ sudo /opt/vine-watcher-telegram/scripts/server-login.sh stop
 
 ```bash
 cd /opt/vine-watcher-telegram
-sudo -u vinewatcher -H npm run once
+sudo -u vinewatcher -H xvfb-run -a env HEADLESS=false npm run dry-run:once
 ```
 
 Expected success:
@@ -106,11 +121,16 @@ Cycle complete: scanned=N new=N notified=N max_score=N
 
 ## systemd
 
-Install and start:
+For a manual install only, copy the unit and reload systemd:
 
 ```bash
 sudo cp /opt/vine-watcher-telegram/systemd/vine-watcher.service /etc/systemd/system/vine-watcher.service
 sudo systemctl daemon-reload
+```
+
+For either installation method, start the watcher and enable it at boot:
+
+```bash
 sudo systemctl enable --now vine-watcher.service
 ```
 
