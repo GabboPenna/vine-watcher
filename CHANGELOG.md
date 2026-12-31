@@ -6,6 +6,24 @@ This project uses semantic versioning.
 
 ## Unreleased
 
+## [0.10.0] - 2026-12-31
+
+### Added
+
+- Continuous scans save Telegram alerts in SQLite. A background sender retries failed sends, respects Telegram cooldowns and skips products that are no longer available.
+- Check pending alerts and the age of the oldest one in Telegram with `/status`, or monitor the queue through `/health` and `/metrics`.
+
+### Changed
+
+- Regular and idle scans now accept intervals down to 5 seconds, and active scans down to 3 seconds. Defaults are unchanged.
+- Chromium waits for a quiet cycle before routine restarts during fast scans, up to five minutes. High memory pressure can still trigger an immediate restart.
+- The memory guard uses cgroup v2 data for a dedicated Linux service and falls back to process-tree RSS elsewhere.
+- Scan statistics count delivered alerts, not just queued ones. New alerts take priority over pending value edits.
+
+### Upgrading
+
+Keep your existing SQLite database and configuration. The watcher creates the queue on startup. One-shot runs still send synchronously, and dry runs do not send pending alerts.
+
 ## [0.9.0] - 2026-12-30
 
 ### Added

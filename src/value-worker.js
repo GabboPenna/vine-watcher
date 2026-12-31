@@ -6,8 +6,8 @@ const { notificationTriggers } = require("./notification-rules");
 // Pending work and retry deadlines live on the product rows. Only one batch may
 // use the browser's authenticated request context at a time.
 class ValueWorker {
-  constructor({ storage, telegram, getConfig, getScanner, logger, rateState = { lastAttemptAt: 0 } }) {
-    Object.assign(this, { storage, telegram, getConfig, getScanner, logger, rateState });
+  constructor({ storage, telegram, getConfig, getScanner, logger, rateState = { lastAttemptAt: 0 }, background = false }) {
+    Object.assign(this, { storage, telegram, getConfig, getScanner, logger, rateState, background });
     this.pending = null;
     this.paused = false;
     this.closed = false;
@@ -22,9 +22,9 @@ class ValueWorker {
     return this.pending;
   }
 
-  async pause() {
+  async pause({ browserOnly = false } = {}) {
     this.paused = true;
-    if (this.pending) await this.pending;
+    if (this.pending && !(browserOnly && this.editing)) await this.pending;
   }
 
   resume() {
@@ -81,6 +81,11 @@ class ValueWorker {
       const scoring = scoreProduct(fresh, this.getConfig().keywords);
       const triggers = notificationTriggers(fresh, scoring, this.getConfig());
       if (!fresh.notified && fresh.present_now && triggers.length) {
+        if (this.background) {
+          this.storage.queueNotification(fresh, { ...scoring, notificationTriggers: triggers });
+          this.telegram.kick();
+          continue;
+        }
         const sent = await this.telegram.sendProduct(fresh, { ...scoring, notificationTriggers: triggers });
         if (sent) {
           this.storage.markNotified(fresh.id, sent);
@@ -88,8 +93,13 @@ class ValueWorker {
         }
       }
     }
-    // Persisted separately so recycling/restarting or a failed Telegram edit
-    // cannot lose the caption update once the value itself has been saved.
+    // Edits use only SQLite and Telegram, so a browser recycle need not wait for them.
+    this.editing = true;
+    try { await this.editPending(); }
+    finally { this.editing = false; }
+  }
+
+  async editPending() {
     for (const product of this.storage.pendingValueEdits()) {
       if (this.paused || this.closed) break;
       const scoring = scoreProduct(product, this.getConfig().keywords);

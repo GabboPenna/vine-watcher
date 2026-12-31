@@ -41,7 +41,7 @@ docker compose --profile login pull
 To pin a release:
 
 ```bash
-export VINE_WATCHER_IMAGE=gabrielepennacchia/vine-watcher:0.9.0
+export VINE_WATCHER_IMAGE=gabrielepennacchia/vine-watcher:0.10.0
 docker compose --profile login pull
 ```
 
@@ -139,7 +139,7 @@ npm run docker:login:finish
 
 ## Image Publishing
 
-The Docker workflow validates image changes on pull requests and publishes to Docker Hub only when a semver tag such as `v0.9.0` is pushed. Main-branch CI remains separate, avoiding a duplicate image build when a release commit and tag are pushed together.
+The Docker workflow validates image changes on pull requests and publishes to Docker Hub only when a semver tag such as `v0.10.0` is pushed. Main-branch CI remains separate, avoiding a duplicate image build when a release commit and tag are pushed together.
 
 Required GitHub repository secrets:
 
@@ -152,8 +152,8 @@ Optional repository variable:
 
 Release tags publish:
 
-- `0.9.0`
-- `0.9`
+- `0.10.0`
+- `0.10`
 - `0`
 - `latest`
 - `sha-<commit>`

@@ -7,7 +7,11 @@ const {
   notificationTriggers
 } = require("./notification-rules");
 const {
-  CONTROL_OFFSET_KEY, MIN_REGULAR_SCAN_INTERVAL_SECONDS, normalizeLanguage, USER_SETTING_KEYS
+  CONTROL_OFFSET_KEY,
+  MIN_ACTIVE_SCAN_INTERVAL_SECONDS,
+  MIN_REGULAR_SCAN_INTERVAL_SECONDS,
+  normalizeLanguage,
+  USER_SETTING_KEYS
 } = require("./runtime-config");
 const { scoreProduct } = require("./scorer");
 const { sleep } = require("./utils");
@@ -980,7 +984,7 @@ class TelegramControl {
     const idleAfter = parseNumberArg(args[0], { min: 1, integer: true });
     const idleInterval = parseNumberArg(args[1], { min: MIN_REGULAR_SCAN_INTERVAL_SECONDS, integer: true });
     const activeCycles = parseNumberArg(args[2], { min: 1, integer: true });
-    const activeInterval = parseNumberArg(args[3], { min: 5, integer: true });
+    const activeInterval = parseNumberArg(args[3], { min: MIN_ACTIVE_SCAN_INTERVAL_SECONDS, integer: true });
     const activeJitter = parseNumberArg(args[4] === undefined ? "0" : args[4], { min: 0, integer: true });
     if (
       idleAfter === null ||
@@ -1281,8 +1285,8 @@ class TelegramControl {
         ? latest.map((product, index) => this.formatProductLine(product, index + 1, language))
         : [language === "it" ? "🫙 nessun prodotto salvato" : "🫙 no saved products"];
     const memoryLine = memory
-      ? `🧠 Memory tree: ${memory.processTreeRssMb}MB / ${memory.effectiveThresholdMb || memory.thresholdMb || "n/a"}MB ` +
-        `(baseline ${memory.baselineMb || "n/a"}MB)`
+      ? `🧠 ${memory.source || "rss"}: ${memory.usedMb ?? memory.processTreeRssMb} / ${memory.effectiveThresholdMb || memory.thresholdMb || "n/a"} MiB ` +
+        `(baseline ${memory.baselineMb || "n/a"} MiB)`
       : "🧠 Memory tree: n/a";
 
     return (
@@ -1416,6 +1420,12 @@ class TelegramControl {
             `📣 Notification limit per sweep: ${config.maxNotificationsPerCycle}`
           ];
 
+    if (status.outbox) {
+      const { pending, oldestSeconds } = status.outbox;
+      lines.push(language === "it"
+        ? `Telegram in coda: ${pending}${pending ? " (da " + oldestSeconds + "s)" : ""}`
+        : `Telegram queued: ${pending}${pending ? " (oldest " + oldestSeconds + "s)" : ""}`);
+    }
     lines.push("", ...formatLastCycle(lastCycle, language));
 
     return lines.join("\n");

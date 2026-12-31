@@ -12,7 +12,7 @@ Expected healthy logs:
 ```text
 Section "Recommended for you" scanned: N product candidates
 Section "Additional items" scanned: N product candidates
-Cycle complete: scanned=N new=N notified=N max_score=N
+Cycle complete: scanned=N new=N gone=N notified=N max_score=N elapsed=... outcome=... queued=N
 ```
 
 ## Hybrid Mode Is Not Reusing Listings
@@ -22,6 +22,8 @@ Check the startup line for `Scanner mode: hybrid`. An existing configuration wit
 Compare `scanner.reused` and `scanner.rendered` in `/health` after several continuous cycles. The first cycle after a browser restart, changing pages and ambiguous HTML all require rendering. One-shot runs do not share snapshots. If data appears stale, [switch to browser mode](SCANNER.md#switching-back) and compare the same section without removing the database or profile.
 
 ## Telegram Works, But No Notifications Arrive
+
+Check `/status` in Telegram or `outbox.pending` and `outbox.oldestSeconds` in the local health API. A cycle with `queued_notifications` has handed alerts to the sender, not confirmed delivery. Look for `Telegram retry in` or `Telegram notification sent` in the journal. Keep the SQLite database across restarts. A product that has disappeared before dispatch is skipped.
 
 Check what the watcher is seeing:
 
@@ -87,7 +89,9 @@ BROWSER_MEMORY_RECYCLE_MB=900
 BROWSER_MEMORY_RECYCLE_MIN_GROWTH_MB=256
 ```
 
-The memory threshold now includes growth above Chromium's measured baseline. If logs still show a recycle exactly every cooldown, inspect `/health` or `/metrics` for `baselineMb` and `effectiveThresholdMb` before lowering the limit.
+Check the `Memory guard:` startup line or `memory.source`, `memory.usedMb`, `memory.baselineMb`, `memory.highSamples` and `memory.effectiveThresholdMb` in `/health`. The process-tree RSS gauge may be higher than the guard value because shared pages appear in several processes.
+
+`Deferring Chromium recycle during fast scans` is expected during activity. Look for `Deferred Chromium recycle cancelled` if memory dropped, or `resuming` when the recycle proceeds. A `memory recycle emergency` skips the wait. Check `memory.emergencyMb` for the threshold in use.
 
 If a value is temporarily unavailable, do not reset the database. The durable lookup queue retries it automatically; `/why <product>` shows the latest local decision and value state.
 

@@ -65,6 +65,10 @@ function metricsText(stats, status) {
     metricLine("vine_watcher_value_worker_failures", status.valueWorker && status.valueWorker.failures, "Failed background value lookups since startup"),
     metricLine("vine_watcher_value_worker_notified", status.valueWorker && status.valueWorker.notified, "Value-triggered notifications since startup"),
     metricLine("vine_watcher_value_worker_edited", status.valueWorker && status.valueWorker.edited, "Background value message edits since startup"),
+    metricLine("vine_watcher_outbox_pending", status.outbox?.pending, "Unconfirmed Telegram product notifications"),
+    metricLine("vine_watcher_outbox_oldest_seconds", status.outbox?.oldestSeconds, "Oldest pending notification age"),
+    metricLine("vine_watcher_outbox_failures", status.outbox?.failed, "Failed delivery attempts since startup"),
+    metricLine("vine_watcher_memory_guard_mb", status.memory?.usedMb, "Memory used for browser recycling in MiB"),
     metricLine(
       "vine_watcher_last_cycle_success",
       status.lastCycle ? (lastCycle.success === false ? 0 : 1) : 0,
@@ -118,6 +122,7 @@ function startHealthServer({ config, storage, getStatus, logger, version = "" })
         lastSuccessfulCycleAt: lastSuccessfulCycleAt || null,
         successAgeSeconds: successAgeMs === null ? null : Math.round(successAgeMs / 1000),
         memory: status.memory || null,
+        outbox: status.outbox || null,
         valueWorker: status.valueWorker || null,
         scanner: status.scanner || null,
         stats: stats.totals || {}

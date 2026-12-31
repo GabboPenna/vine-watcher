@@ -7,7 +7,7 @@ Local Amazon Vine watcher with Telegram notifications.
 
 Vine Watcher monitors the Amazon Vine sections already available to your logged-in account and sends Telegram alerts when a newly seen product looks interesting. It is a read-only notification service, not an ordering bot.
 
-**New in 0.9.0:** the hybrid scanner checks each listing response before asking Chromium to render it. On quiet days this saves work without changing your scan interval. Chromium is still required. [How it works](docs/SCANNER.md) · [Upgrade an existing installation](docs/SCANNER.md#upgrading-from-08x)
+**New in 0.10.0:** slow Telegram replies no longer delay the next scan. The watcher saves pending alerts in SQLite and resumes delivery after a restart. You can check the queue with `/status`. [What's changed](CHANGELOG.md#0100---2026-12-31) · [How scanning works](docs/SCANNER.md)
 
 ## From Login to Alert
 
@@ -20,7 +20,8 @@ flowchart LR
   D -->|No| F[Read the rendered page]
   E --> G[Score and update SQLite]
   F --> G
-  G -->|New match| H[Telegram alert]
+  G -->|New match| Q[SQLite queue]
+  Q --> H[Telegram alert]
   H -->|Value found later| I[Update the message]
 ```
 
@@ -34,7 +35,7 @@ In browser mode every scan reads the rendered page. Login prompts, challenges an
 - Scores products with keyword, brand, category, and negative-signal rules.
 - Can load extra scoring keywords from JSON or simple YAML files.
 - Sends compact Telegram notifications with score, estimated Vine value, grouped reasons, ASIN, image when available, and an inline Vine section button.
-- Sends matching notifications immediately; a background worker recovers missing values and edits the original message without delaying the next scan.
+- Queues matching products in SQLite and sends them in the background. Slow Telegram requests and value edits do not hold up the next scan.
 - Can be controlled from Telegram with an optional private command interface.
 - Supports estimated-value alerts from the Vine card or the read-only Vine detail tax value.
 - Stores notification decisions, triggers, blockers, and a safe config snapshot for debugging.
@@ -251,7 +252,7 @@ Published image:
 docker pull gabrielepennacchia/vine-watcher:latest
 ```
 
-Release tags are published from semver Git tags such as `v0.9.0`.
+Release tags are published from semver Git tags such as `v0.10.0`.
 
 ## Project Layout
 
