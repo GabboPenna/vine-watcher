@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const dotenv = require("dotenv");
 const { parseTimeWindow } = require("./time-window");
-const { MIN_REGULAR_SCAN_INTERVAL_SECONDS } = require("./runtime-config");
+const { MIN_ACTIVE_SCAN_INTERVAL_SECONDS, MIN_REGULAR_SCAN_INTERVAL_SECONDS } = require("./runtime-config");
 const { safeJsonParse } = require("./utils");
 
 dotenv.config({ quiet: true });
@@ -904,7 +904,9 @@ function loadConfig(overrides = {}) {
       readEnv("ADAPTIVE_IDLE_INTERVAL_SECONDS", "60"), 60, MIN_REGULAR_SCAN_INTERVAL_SECONDS
     ),
     adaptiveActiveCycles: parseNumber(readEnv("ADAPTIVE_ACTIVE_CYCLES", "3"), 3, 1),
-    adaptiveActiveIntervalSeconds: parseNumber(readEnv("ADAPTIVE_ACTIVE_INTERVAL_SECONDS", "15"), 15, 5),
+    adaptiveActiveIntervalSeconds: parseNumber(
+      readEnv("ADAPTIVE_ACTIVE_INTERVAL_SECONDS", "15"), 15, MIN_ACTIVE_SCAN_INTERVAL_SECONDS
+    ),
     adaptiveActiveJitterSeconds: parseNumber(readEnv("ADAPTIVE_ACTIVE_JITTER_SECONDS", "3"), 3, 0),
     panicMode: parseBool(readEnv("PANIC_MODE", "false"), false),
     panicUntilMs,

@@ -184,6 +184,7 @@ class TelegramClient {
         const error = new Error(`Telegram ${method} failed: ${description}`);
         error.status = response.status;
         retryAfterMs = Math.max(0, Number(body.parameters && body.parameters.retry_after) || 0) * 1000;
+        error.retryAfterMs = retryAfterMs;
         retryable = response.status === 429 || response.status >= 500;
         lastError = error;
         if (!retryable) {
@@ -326,7 +327,7 @@ class TelegramClient {
           messageId: photoResult.message_id
         };
       } catch (error) {
-        if (photoResult) {
+        if (photoResult || error.status === 429) {
           throw error;
         }
         this.logger.warn(`sendPhoto failed before delivery, falling back to sendMessage: ${error.message}`);

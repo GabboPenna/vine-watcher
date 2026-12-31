@@ -119,6 +119,16 @@ class ProductStorage {
 
       CREATE INDEX IF NOT EXISTS idx_scan_cycles_completed_at ON scan_cycles(completed_at);
       CREATE INDEX IF NOT EXISTS idx_scan_cycles_outcome ON scan_cycles(outcome);
+
+      CREATE TABLE IF NOT EXISTS telegram_outbox (
+        product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE CASCADE,
+        cycle_id INTEGER REFERENCES scan_cycles(id) ON DELETE SET NULL,
+        queued_at INTEGER NOT NULL,
+        scoring_json TEXT NOT NULL,
+        value_pending INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        next_at INTEGER NOT NULL DEFAULT 0
+      );
     `);
     this.migrate();
     this.prepareStatements();
@@ -289,6 +299,8 @@ class ProductStorage {
     this.markNotifiedStatement = this.db.prepare(`
       UPDATE products
       SET notified = 1,
+          last_decision = 'notified',
+          last_blockers_json = '["no blockers"]',
           last_notified_at = @now,
           telegram_chat_id = COALESCE(NULLIF(@telegram_chat_id, ''), telegram_chat_id),
           telegram_message_id = COALESCE(@telegram_message_id, telegram_message_id),
@@ -306,6 +318,34 @@ class ProductStorage {
     `);
 
     this.findProductByIdStatement = this.db.prepare("SELECT * FROM products WHERE id = ?");
+    this.pendingNotification = this.db.prepare("SELECT 1 FROM telegram_outbox WHERE product_id = ?");
+    this.addNotification = this.db.prepare(`
+      INSERT INTO telegram_outbox (product_id, cycle_id, queued_at, scoring_json, value_pending)
+      SELECT id, ?, ?, ?, ? FROM products WHERE id = ? AND notified = 0 AND present_now = 1
+      ON CONFLICT(product_id) DO NOTHING`);
+    this.readyNotification = this.db.prepare(`
+      SELECT * FROM telegram_outbox WHERE next_at <= ? ORDER BY queued_at, product_id LIMIT 1`);
+    this.deleteNotification = this.db.prepare("DELETE FROM telegram_outbox WHERE product_id = ?");
+    this.ackNotification = this.db.transaction((job, sent, previousValue) => {
+      const saved = this.markNotified(job.product_id, sent);
+      if (Number(saved?.estimated_value_eur) > 0 && Number(saved.estimated_value_eur) !== Number(previousValue)) {
+        this.updateProductValue(saved.id, saved.estimated_value_eur);
+      }
+      this.deleteNotification.run(job.product_id);
+      if (job.cycle_id) {
+        this.db.prepare(`UPDATE scan_cycles SET notified = notified + 1,
+          outcome = 'sent_notifications', reason_no_notifications = 'sent notifications'
+          WHERE id = ?`).run(job.cycle_id);
+      }
+    });
+    this.deferNotification = this.db.transaction((job, nextAt) => {
+      this.db.prepare(`UPDATE telegram_outbox SET attempts = attempts + 1, next_at = ?
+        WHERE product_id = ?`).run(nextAt, job.product_id);
+      if (job.cycle_id) {
+        this.db.prepare("UPDATE scan_cycles SET telegram_failures = telegram_failures + 1 WHERE id = ?")
+          .run(job.cycle_id);
+      }
+    });
 
     // Cache SQL statements, never product rows: every lookup still reads the
     // current database state, including notification and inventory changes.
@@ -572,13 +612,18 @@ class ProductStorage {
     this.deleteSettingStatement.run(String(key));
   }
 
-  recordScanCycle(summary) {
+  queueNotification(product, scoring, cycleId = null) {
+    return this.addNotification.run(cycleId, Date.now(), JSON.stringify(scoring),
+      product.value_lookup_pending ? 1 : 0, product.id).changes === 1;
+  }
+
+  recordScanCycle(summary, notifications = []) {
     if (!summary) {
       return;
     }
 
     const maxScore = Number(summary.maxScore);
-    this.insertScanCycleStatement.run({
+    const row = {
       started_at: summary.startedAt || nowIso(),
       completed_at: summary.completedAt || nowIso(),
       scanned: Number(summary.scanned || 0),
@@ -596,7 +641,13 @@ class ProductStorage {
       disappeared_products: Number(summary.disappearedProducts || 0),
       telegram_failures: Number(summary.telegramFailures || 0),
       section_failures_json: JSON.stringify(summary.sectionFailures || [])
-    });
+    };
+    if (!notifications.length) return this.insertScanCycleStatement.run(row).lastInsertRowid;
+    return this.db.transaction(() => {
+      const id = this.insertScanCycleStatement.run(row).lastInsertRowid;
+      for (const { product, scoring } of notifications) this.queueNotification(product, scoring, id);
+      return id;
+    })();
   }
 
   recentScanCycles(limit = 5) {

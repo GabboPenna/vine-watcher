@@ -142,7 +142,7 @@ Set `SCANNER_MODE=hybrid` to skip rendering verified, unchanged listings, or `SC
 
 Since 0.8.0, scan intervals are measured from the start of one cycle to the next. With a 20-second interval and 4 seconds of work, the next scan waits about 16 seconds. Jitter and adaptive/panic intervals follow the same rule. A cycle that takes longer than its interval finishes before the next starts; cycles never overlap or accumulate catch-up runs. Error backoff remains a full pause after the failed cycle.
 
-The regular and adaptive idle intervals accept a minimum of 8 seconds. The adaptive active interval accepts a minimum of 5 seconds.
+The regular and adaptive idle intervals accept a minimum of 5 seconds. The adaptive active interval accepts a minimum of 3 seconds. Each new, notified or disappeared product resets the active cycle count. Shorter intervals increase request volume.
 
 ```bash
 SCANNER_MODE=hybrid
@@ -225,11 +225,13 @@ PRODUCT_READY_TIMEOUT_SECONDS=2
 
 `DETAIL_VALUE_LOOKUP_ENABLED=true` lets Vine Watcher perform a short read-only Vine detail lookup when a product card does not expose the estimated value. This reads the Vine detail `taxValue` field, stores it as `estimated_value_eur`, and lets `MIN_VALUE_TO_NOTIFY_EUR` work from the same value Amazon shows as `Valore fiscale stimato`. Lookups are limited per cycle and globally spaced by `DETAIL_VALUE_LOOKUP_MIN_INTERVAL_SECONDS`, including across adaptive cycles, so a backlog cannot create a burst of Vine detail requests. They are persisted as a retry queue; failed or deferred lookups use exponential backoff between `DETAIL_VALUE_LOOKUP_RETRY_BASE_SECONDS` and `DETAIL_VALUE_LOOKUP_RETRY_MAX_SECONDS` and are not forgotten after the first scan.
 
-If a product already matches score, strict, or notify-all rules, Vine Watcher sends the Telegram notification immediately. A single background worker performs value lookups after a successful scan; it can remain active while the next scan runs. Failed sections do not start new lookups, and session failures pause the worker. Recycling Chromium waits for the current worker operation before closing its browser context.
+In continuous mode the watcher commits matching product alerts to `telegram_outbox` with the completed scan. A single background sender drains this SQLite queue without delaying the next scan. A separate worker performs value lookups after successful scans. Failed sections do not start new lookups, and session failures pause the worker. Recycling Chromium waits for browser work, not for pending Telegram edits.
+
+The sender checks the latest inventory before sending, skips gone or already notified products, and stores the Telegram handle and acknowledgement together. Failed sends retry with increasing delays (5 seconds to 5 minutes or longer if Telegram requests it). A restart resumes queued alerts after the next successful live scan. The queue is unique per product, but a crash or network timeout after Telegram accepts a message and before local confirmation can cause a duplicate. One-shot runs keep synchronous delivery; dry runs never drain the queue.
 
 When a value is recovered, the worker edits the same Telegram message or caption. Pending edits and retry deadlines survive restart. New notifications take priority over queued edits; an already-running Telegram request completes first. Product sends and edits are paced at least one second apart, and scan alerts and value-triggered alerts share `MAX_NOTIFICATIONS_PER_CYCLE`. A product matching only `MIN_VALUE_TO_NOTIFY_EUR` can notify as soon as its value is found, without waiting for another scan. Values recovered for products that have disappeared are saved without restoring them to the current inventory or sending an alert.
 
-The health endpoint includes `valueWorker` counters since startup, and `/metrics` exposes `vine_watcher_value_worker_*` gauges. Per-cycle notification counts cover foreground scan alerts; the worker's `notified` counter records value-triggered background alerts.
+The health endpoint includes `valueWorker` and `outbox` counters. The cycle log shows alerts queued at scan completion. The originating scan's SQLite `notified` count increases only after delivery; `telegram_failures` counts failed attempts after client retries. Value-only deliveries are reported by `valueWorker.notified`. Telegram `/status` shows pending alerts and the age of the oldest one.
 
 To keep resource use lower while Vine is quiet, enable turbo scanning only during adaptive active windows:
 
@@ -256,9 +258,13 @@ ADAPTIVE_ACTIVE_JITTER_SECONDS=3
 
 Panic mode still wins over adaptive scanning. Use adaptive scanning for daily unattended operation; use panic mode for short active drop windows.
 
-`BROWSER_RESTART_INTERVAL_MINUTES` closes and reopens the Chromium context periodically while keeping the persistent browser profile. This helps long-running small hosts release Chromium memory before it grows into an OOM condition. Set it to `0` to disable automatic browser recycling.
+`BROWSER_RESTART_INTERVAL_MINUTES` closes and reopens the Chromium context periodically while keeping the persistent browser profile. Set it to `0` to disable scheduled recycling without disabling the memory guard.
 
-`BROWSER_MEMORY_RECYCLE_MB` is an optional Linux process-tree RSS guard. The effective threshold is the greater of that absolute value and the post-start browser baseline plus `BROWSER_MEMORY_RECYCLE_MIN_GROWTH_MB`. This prevents a healthy but large Chromium baseline from causing one recycle every cooldown. Recycling happens immediately before the next scan, and transient navigation retry protects the first cold navigation.
+`BROWSER_MEMORY_RECYCLE_MB` enables a memory guard. In a dedicated Linux `vine-watcher.service` cgroup v2 it uses `anon + shmem` in MiB, excluding ordinary file cache and avoiding repeated counts of shared Chromium mappings. Elsewhere it falls back to process-tree RSS. This is a recycle signal, not a measurement of total system memory. The ordinary threshold is the greater of the configured limit and the baseline plus `BROWSER_MEMORY_RECYCLE_MIN_GROWTH_MB`. Three consecutive high samples are required, subject to cooldown.
+
+During adaptive active scans or panic mode, scheduled and ordinary memory recycles wait for a quiet cycle, up to five minutes from the first due check. More activity does not extend the deadline. The watcher checks after each cycle: a memory-only request is cancelled if usage recovers, but a scheduled recycle remains due.
+
+At 150% of the configured cgroup limit (for example 1,800 MiB for a 1,200 MiB guard), the first high reading triggers an emergency recycle before the next sleep, even during cooldown. For RSS fallback the multiplier applies to the effective threshold instead, since RSS includes shared mappings multiple times. Emergency recycling does not bypass scan error backoff.
 
 `SECTION_NAVIGATION_RETRIES` retries only transient section failures such as navigation timeout, `net::ERR_*`, HTTP 429/5xx, or an untrustworthy empty page. A confirmed empty Vine inventory remains a successful scan.
 

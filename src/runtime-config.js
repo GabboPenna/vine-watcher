@@ -1,7 +1,8 @@
 "use strict";
 
 const CONTROL_OFFSET_KEY = "telegram_control_update_offset";
-const MIN_REGULAR_SCAN_INTERVAL_SECONDS = 8;
+const MIN_REGULAR_SCAN_INTERVAL_SECONDS = 5;
+const MIN_ACTIVE_SCAN_INTERVAL_SECONDS = 3;
 
 const USER_SETTING_KEYS = [
   "control_language",
@@ -159,7 +160,7 @@ function applyRuntimeSettings(baseConfig, settings = {}) {
     config.adaptiveActiveIntervalSeconds = parseNumber(
       settings.adaptive_active_interval_seconds,
       config.adaptiveActiveIntervalSeconds,
-      5
+      MIN_ACTIVE_SCAN_INTERVAL_SECONDS
     );
   }
   if (settings.adaptive_active_jitter_seconds !== undefined) {
@@ -262,6 +263,7 @@ function applyRuntimeSettings(baseConfig, settings = {}) {
 module.exports = {
   applyRuntimeSettings,
   CONTROL_OFFSET_KEY,
+  MIN_ACTIVE_SCAN_INTERVAL_SECONDS,
   MIN_REGULAR_SCAN_INTERVAL_SECONDS,
   normalizeLanguage,
   USER_SETTING_KEYS

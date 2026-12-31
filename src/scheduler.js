@@ -63,6 +63,7 @@ function updateAdaptiveState(adaptiveState, summary, config) {
 
   const movement =
     Number(summary.newProducts || 0) > 0 ||
+    Number(summary.queued || 0) > 0 ||
     Number(summary.notified || 0) > 0 ||
     Number(summary.disappearedProducts || 0) > 0;
   if (movement) {

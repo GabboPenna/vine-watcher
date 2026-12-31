@@ -225,6 +225,9 @@ function testRuntimeSettings() {
     min_value_to_notify_eur: "35",
     control_language: "it",
     panic_scan_interval_seconds: "2",
+    scan_interval_seconds: "4",
+    adaptive_idle_interval_seconds: "4",
+    adaptive_active_interval_seconds: "2",
     section_hard_timeout_seconds: "24",
     section_scan_concurrency: "2",
     reuse_section_pages: "true",
@@ -237,6 +240,9 @@ function testRuntimeSettings() {
   assert.equal(config.minValueToNotifyEur, 35);
   assert.equal(config.telegramControlLanguage, "it");
   assert.equal(config.panicScanIntervalSeconds, 5);
+  assert.equal(config.scanIntervalSeconds, 5);
+  assert.equal(config.adaptiveIdleIntervalSeconds, 5);
+  assert.equal(config.adaptiveActiveIntervalSeconds, 3);
   assert.equal(config.sectionHardTimeoutMs, 24000);
   assert.equal(config.sectionScanConcurrency, 2);
   assert.equal(config.reuseSectionPages, true);
@@ -821,6 +827,13 @@ async function testTelegramControlCommands() {
   assert.match(await control.executeCommand("/scan_interval 8 0"), /scan_interval_seconds=8/);
   assert.match(await control.executeCommand("/adaptive 2 8 12 6 0"), /idle=8s.*active=6s/);
   assert.equal(settings.adaptive_idle_interval_seconds, "8");
+  assert.match(await control.executeCommand("/scan_interval 5 0"), /scan_interval_seconds=5/);
+  assert.match(await control.executeCommand("/adaptive 2 5 64 3 0"), /idle=5s.*active_cycles=64.*active=3s/);
+  assert.match(await control.executeCommand("/scan_interval 4 0"), /Usage/);
+  assert.match(await control.executeCommand("/adaptive 2 4 12 3 0"), /Usage/);
+  assert.match(await control.executeCommand("/adaptive 2 5 12 2 0"), /Usage/);
+  assert.equal(settings.scan_interval_seconds, "5");
+  assert.equal(settings.adaptive_active_cycles, "64");
   assert.match(await control.executeCommand("/adaptive 4 45 4 12 2"), /idle_after=4/);
   assert.equal(settings.adaptive_idle_after_cycles, "4");
   assert.equal(settings.adaptive_idle_interval_seconds, "45");

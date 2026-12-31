@@ -3,6 +3,7 @@
 const fs = require("fs");
 const { performance } = require("node:perf_hooks");
 const { ProductSender } = require("./product-sender");
+const { memorySample, recyclePlan } = require("./browser-memory");
 const { ValueWorker } = require("./value-worker");
 const { createBrowserContext } = require("./browser");
 const { loadConfig, validateConfig } = require("./config");
@@ -27,7 +28,6 @@ const {
 const { ProductStorage } = require("./storage");
 const {
   isPanicActive,
-  memoryRecycleThresholdMb,
   nextScanDelayMs,
   nextScanReason,
   remainingScanDelayMs,
@@ -209,6 +209,7 @@ async function runCycle({
   scanner,
   storage,
   telegram,
+  notifications = null,
   config,
   logger,
   dryRun = false,
@@ -224,6 +225,7 @@ async function runCycle({
   let scanned = 0;
   let newProducts = 0;
   let notified = 0;
+  const queued = new Set();
   let dryRunMatches = 0;
   let disappearedProducts = 0;
   let maxScore = null;
@@ -299,7 +301,10 @@ async function runCycle({
         continue;
       }
 
-      if (notified >= config.maxNotificationsPerCycle) {
+      if (notifications && (queued.has(saved.product.id) || storage.pendingNotification.get(saved.product.id))) {
+        continue;
+      }
+      if (notified + queued.size >= config.maxNotificationsPerCycle) {
         skippedNotificationLimit += 1;
         storage.saveProduct(saved.product, scoring, {
           inventoryAt,
@@ -322,6 +327,11 @@ async function runCycle({
           config.detailValueLookupEnabled
             ? { ...saved.product, value_lookup_pending: true }
             : saved.product;
+        if (notifications && !dryRun) {
+          notifications.push({ product: notificationProduct, scoring: { ...scoring, notificationTriggers: triggers } });
+          queued.add(saved.product.id);
+          continue;
+        }
         const sent = dryRun
           ? true
           : await telegram.sendProduct(notificationProduct, {
@@ -471,7 +481,10 @@ async function runCycle({
   const elapsedSeconds = ((Date.now() - startedAt) / 1000).toFixed(1);
   let outcome = "no_notifications";
   let reasonNoNotifications = "";
-  if (notified > 0) {
+  if (queued.size) {
+    outcome = "queued_notifications";
+    reasonNoNotifications = "queued for Telegram";
+  } else if (notified > 0) {
     outcome = "sent_notifications";
     reasonNoNotifications = "sent notifications";
   } else if (dryRunMatches > 0) {
@@ -503,6 +516,7 @@ async function runCycle({
     scanned,
     newProducts,
     notified,
+    queued: queued.size,
     dryRunMatches,
     disappearedProducts,
     maxScore: maxScore === null ? "n/d" : maxScore,
@@ -526,7 +540,7 @@ async function runCycle({
     `Cycle complete: scanned=${scanned} new=${newProducts} gone=${disappearedProducts} notified=${notified} max_score=${
       maxScore === null ? "n/d" : maxScore
     } ` +
-      `elapsed=${elapsedSeconds}s outcome=${outcome}`
+      `elapsed=${elapsedSeconds}s outcome=${outcome} queued=${queued.size}`
   );
   if (summary.layoutWarnings.length > 0) {
     logger.warn(`Layout health warning: ${summary.layoutWarnings.join("; ")}`);
@@ -563,12 +577,33 @@ async function main() {
   let nextDelayOverrideMs = 0;
   let nextDelayReason = "";
   let lastMemoryRecycleAt = 0;
-  let browserBaselineRssMb = 0;
+  let deferredSince = null;
   let lastMaintenanceAt = Date.now();
   let maintenancePromise = null;
   let healthServer = null;
   let valueWorker = null;
-  const productSender = new ProductSender({ telegram, storage });
+  const background = !once && !dryRun && telegram.enabled;
+  let latestCycleId = null;
+  const productSender = new ProductSender({
+    telegram, storage, logger,
+    onDelivery(id, sent) {
+      if (id === null) {
+        if (sent) valueWorker.stats.notified++;
+        return;
+      }
+      if (id !== latestCycleId) return;
+      const cycle = runtimeStatus.lastCycle;
+      if (!sent) cycle.telegramFailures++;
+      else {
+        cycle.notified++;
+        cycle.outcome = "sent_notifications";
+        cycle.reasonNoNotifications = "sent notifications";
+      }
+    }
+  });
+  function getStatus() {
+    return { ...runtimeStatus, valueWorker: valueWorker.stats, outbox: productSender.status() };
+  }
   const adaptiveState = {
     idleCycles: 0,
     activeCyclesRemaining: 0,
@@ -586,44 +621,34 @@ async function main() {
     return effectiveConfig;
   }
 
-  function browserRestartReason(config, now = Date.now()) {
-    if (
-      config.browserRestartIntervalMs > 0 &&
-      browserStartedAt > 0 &&
-      now - browserStartedAt >= config.browserRestartIntervalMs
-    ) {
-      const ageMinutes = Math.round((now - browserStartedAt) / 60000);
-      return `scheduled recycle after ${ageMinutes}m`;
-    }
-
+  function browserRestartPlan(config) {
     if (config.browserMemoryRecycleMb > 0) {
-      const rssMb = Math.round(processTreeRssMb());
-      if (browserBaselineRssMb <= 0 || rssMb < browserBaselineRssMb) {
-        browserBaselineRssMb = rssMb;
+      const sample = memorySample(config, runtimeStatus.memory, Math.round(processTreeRssMb()));
+      if (sample.source !== runtimeStatus.memory?.source) {
+        logger.info(`Memory guard: ${sample.source}=${sample.usedMb}MB rss=${sample.processTreeRssMb}MB threshold=${sample.effectiveThresholdMb}MB emergency=${sample.emergencyMb}MB`);
       }
-      const effectiveThresholdMb = memoryRecycleThresholdMb(config, browserBaselineRssMb);
-      runtimeStatus.memory = {
-        processTreeRssMb: rssMb,
-        thresholdMb: config.browserMemoryRecycleMb,
-        baselineMb: browserBaselineRssMb,
-        effectiveThresholdMb,
-        cooldownMinutes: Math.round(config.browserMemoryRecycleCooldownMs / 60000),
-        lastMemoryRecycleAt
-      };
-
-      const cooldownActive =
-        lastMemoryRecycleAt > 0 && now - lastMemoryRecycleAt < config.browserMemoryRecycleCooldownMs;
-      if (!cooldownActive && rssMb >= effectiveThresholdMb) {
-        return `memory recycle ${rssMb}MB >= ${effectiveThresholdMb}MB ` +
-          `(configured=${config.browserMemoryRecycleMb}MB baseline=${browserBaselineRssMb}MB)`;
-      }
+      runtimeStatus.memory = { ...sample, lastMemoryRecycleAt };
+    } else {
+      runtimeStatus.memory = null;
     }
 
-    return "";
+    const monotonicMs = performance.now();
+    const plan = recyclePlan(config, {
+      sample: runtimeStatus.memory, adaptiveState, browserStartedAt, lastMemoryRecycleAt,
+      deferredSince, now: Date.now(), monotonicMs
+    });
+    if (plan.deferredSince !== null && deferredSince === null) {
+      logger.info(`Deferring Chromium recycle during fast scans: ${plan.deferredReason}`);
+    } else if (plan.deferredSince === null && deferredSince !== null) {
+      const action = plan.reason ? "resuming" : "cancelled";
+      logger.info(`Deferred Chromium recycle ${action} after ${Math.round((monotonicMs - deferredSince) / 1000)}s`);
+    }
+    deferredSince = plan.deferredSince;
+    return plan;
   }
 
   async function openBrowserContext(reason) {
-    if (valueWorker) await valueWorker.pause();
+    if (valueWorker) await valueWorker.pause({ browserOnly: true });
     if (context) {
       logger.info(`Closing Chromium context before reopening (${reason})`);
       if (scanner && scanner.close) {
@@ -637,7 +662,8 @@ async function main() {
     refreshConfig();
     context = await createBrowserContext(effectiveConfig, logger.child("browser"));
     browserStartedAt = Date.now();
-    browserBaselineRssMb = 0;
+    deferredSince = null;
+    runtimeStatus.memory = null;
     if (String(reason).startsWith("memory recycle")) {
       lastMemoryRecycleAt = browserStartedAt;
     }
@@ -706,13 +732,13 @@ async function main() {
   storage.init();
   refreshConfig();
   valueWorker = new ValueWorker({
-    storage, telegram: productSender, getConfig: () => effectiveConfig,
+    storage, telegram: productSender, background, getConfig: () => effectiveConfig,
     getScanner: () => scanner, logger: logger.child("values"), rateState: valueLookupState
   });
   healthServer = startHealthServer({
     config: effectiveConfig,
     storage,
-    getStatus: () => ({ ...runtimeStatus, valueWorker: valueWorker.stats }),
+    getStatus,
     logger: logger.child("health"),
     version
   });
@@ -722,7 +748,7 @@ async function main() {
     telegram,
     storage,
     getConfig: () => refreshConfig(),
-    getStatus: () => ({ ...runtimeStatus, valueWorker: valueWorker.stats }),
+    getStatus,
     logger: logger.child("control")
   });
   if (!once) {
@@ -755,6 +781,7 @@ async function main() {
     const cycleStartedAt = Date.now();
     const cycleStartedMonotonic = performance.now();
     productSender.beginCycle(effectiveConfig.maxNotificationsPerCycle);
+    const notifications = background ? [] : null;
     let cycleFailureKind = "runtime_error";
     let cycleFailureRecorded = false;
     const recordCycleFailure = (error) => {
@@ -765,7 +792,7 @@ async function main() {
         ...failedCycleSummary(cycleStartedAt, error, cycleFailureKind),
         dryRun
       };
-      storage.recordScanCycle(runtimeStatus.lastCycle);
+      latestCycleId = storage.recordScanCycle(runtimeStatus.lastCycle);
       cycleFailureRecorded = true;
     };
     try {
@@ -773,13 +800,15 @@ async function main() {
         scanner,
         storage,
         telegram: productSender,
+        notifications,
         config: effectiveConfig,
         logger,
         dryRun,
         layoutHealthState,
         adaptiveState
       });
-      storage.recordScanCycle(runtimeStatus.lastCycle);
+      latestCycleId = storage.recordScanCycle(runtimeStatus.lastCycle, notifications || []);
+      if (background) productSender.kick();
       if (runtimeStatus.lastCycle.scanned <= effectiveConfig.layoutHealthMinProducts) {
         layoutHealthState.lowProductCycles += 1;
       } else {
@@ -965,7 +994,10 @@ async function main() {
         });
     }
 
-    const recycleReason = browserRestartReason(effectiveConfig);
+    const recycle = browserRestartPlan(effectiveConfig);
+    if (recycle.emergency && !shuttingDown) {
+      await openBrowserContext(recycle.reason);
+    }
     scanner.config = effectiveConfig;
     const cadenceMs = nextScanDelayMs(effectiveConfig, adaptiveState);
     const waitMs = remainingScanDelayMs(cadenceMs, performance.now() - cycleStartedMonotonic, nextDelayOverrideMs);
@@ -975,8 +1007,8 @@ async function main() {
     nextDelayReason = "";
     logger.info(`Next scan in ${Math.round(waitMs / 1000)}s${waitReason}`);
     await sleep(waitMs);
-    if (recycleReason && !shuttingDown) {
-      await openBrowserContext(recycleReason);
+    if (recycle.reason && !recycle.emergency && !shuttingDown) {
+      await openBrowserContext(recycle.reason);
     }
   } while (!shuttingDown);
 
