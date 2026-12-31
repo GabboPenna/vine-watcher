@@ -82,7 +82,16 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.build.outputs.source_sha }}
+          ref: refs/tags/${{ needs.build.outputs.release_tag }}
+
+      - name: Verify tested release commit
+        env:
+          SOURCE_SHA: ${{ needs.build.outputs.source_sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$SOURCE_SHA" ]]; then
+            echo 'The release tag no longer points to the tested commit.'
+            exit 1
+          fi
 
       - name: Check Docker Hub configuration
         env:
