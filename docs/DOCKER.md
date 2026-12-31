@@ -139,7 +139,9 @@ npm run docker:login:finish
 
 ## Image Publishing
 
-The Docker workflow validates image changes on pull requests and publishes to Docker Hub only when a semver tag such as `v0.10.0` is pushed. Main-branch CI remains separate, avoiding a duplicate image build when a release commit and tag are pushed together.
+The Docker workflow validates image changes on pull requests and publishes `linux/amd64` and `linux/arm64` images to Docker Hub when a semver tag such as `v0.10.0` is pushed. The publish job uses a native ARM64 runner so Playwright installs ARM64 Chromium without emulation. Main-branch CI runs separately.
+
+To republish an existing Git tag, run the **Docker** workflow manually and enter the tag in `release_tag`. The workflow checks out the tagged source and updates its normal Docker Hub tags, including `latest` for a stable release.
 
 Required GitHub repository secrets:
 
