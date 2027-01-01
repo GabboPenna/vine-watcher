@@ -1,8 +1,11 @@
 "use strict";
 
-const { parseTimeWindow, isTimeWindowActive } = require("./time-window");
+const { parseTimeWindow } = require("./time-window");
+const { controlCommands, helpMessage, panel, productLabels, route } = require("./control-menu");
+const { button, compact: compactText, ui, view } = require("./control-ui");
 const {
   formatEuro,
+  isNotifyAllProductsActive: notifyAllActive,
   notificationBlockers,
   notificationTriggers
 } = require("./notification-rules");
@@ -16,7 +19,6 @@ const {
 const { scoreProduct } = require("./scorer");
 const { sleep } = require("./utils");
 const {
-  CALLBACK_COMMANDS,
   CONTROL_PROFILES,
   FAST_PROFILE_OFF,
   FAST_PROFILE_ON,
@@ -82,17 +84,6 @@ function boolText(value, language) {
   return value ? "✅ on" : "⏸️ off";
 }
 
-function isPanicActive(config, nowMs = Date.now()) {
-  return Boolean(config.panicMode || (config.panicUntilMs && nowMs < config.panicUntilMs));
-}
-
-function notifyAllActive(config, nowMs = Date.now()) {
-  return Boolean(
-    config.notifyAllProducts ||
-      (config.notifyAllProductsWindow && isTimeWindowActive(config.notifyAllProductsWindow, config.timezoneId, nowMs))
-  );
-}
-
 function seconds(valueMs) {
   return `${Math.round(Number(valueMs || 0) / 1000)}s`;
 }
@@ -125,14 +116,6 @@ function shortDate(value) {
   return date.toISOString().replace("T", " ").slice(0, 16);
 }
 
-function compactText(value, maxLength = 96) {
-  const text = String(value || "").replace(/\s+/g, " ").trim();
-  if (text.length <= maxLength) {
-    return text;
-  }
-  return `${text.slice(0, Math.max(0, maxLength - 1)).trim()}…`;
-}
-
 function scoreBadge(score) {
   const value = Number(score);
   if (!Number.isFinite(value)) {
@@ -159,46 +142,7 @@ function notifiedBadge(value, language) {
 }
 
 function modeLabel(mode, language) {
-  const labels = {
-    it: {
-      all: "tutti",
-      notified: "notificati",
-      unnotified: "non notificati",
-      ignored: "ignorati",
-      top: "top score"
-    },
-    en: {
-      all: "all",
-      notified: "notified",
-      unnotified: "unnotified",
-      ignored: "ignored",
-      top: "top score"
-    }
-  };
-  return (labels[language] && labels[language][mode]) || mode;
-}
-
-function outcomeBadge(outcome) {
-  const normalized = String(outcome || "").toLowerCase();
-  if (normalized === "sent_notifications") {
-    return "🔔";
-  }
-  if (normalized === "all_seen") {
-    return "👀";
-  }
-  if (normalized === "no_products") {
-    return "🫙";
-  }
-  if (normalized === "no_matching_triggers") {
-    return "🧪";
-  }
-  if (normalized === "notification_limit") {
-    return "🚧";
-  }
-  if (normalized === "telegram_failures") {
-    return "⚠️";
-  }
-  return "📍";
+  return productLabels(language)[mode] || mode;
 }
 
 function isTelegramMessageNotModified(error) {
@@ -208,180 +152,6 @@ function isTelegramMessageNotModified(error) {
 
 function formatWindow(value, language) {
   return value || (language === "it" ? "nessuna" : "none");
-}
-
-function formatLastCycle(lastCycle, language) {
-  if (!lastCycle) {
-    return language === "it"
-      ? ["🕒 Ultimo ciclo: non ancora disponibile"]
-      : ["🕒 Last cycle: not available yet"];
-  }
-
-  return language === "it"
-    ? [
-        "🕒 Ultimo giro:",
-        `• visti: ${lastCycle.scanned}`,
-        `• nuovi: ${lastCycle.newProducts}`,
-        `• notificati: ${lastCycle.notified}`,
-        `• score massimo: ${lastCycle.maxScore}`,
-        `• durata: ${lastCycle.elapsedSeconds}s`
-      ]
-    : [
-        "🕒 Last sweep:",
-        `• scanned: ${lastCycle.scanned}`,
-        `• new: ${lastCycle.newProducts}`,
-        `• notified: ${lastCycle.notified}`,
-        `• max score: ${lastCycle.maxScore}`,
-        `• duration: ${lastCycle.elapsedSeconds}s`
-      ];
-}
-
-function controlCommands(language) {
-  if (language === "it") {
-    return [
-      { command: "menu", description: "Apri il pannello con pulsanti" },
-      { command: "status", description: "Stato live e ultimo ciclo" },
-      { command: "config", description: "Configurazione efficace corrente" },
-      { command: "dashboard", description: "Dashboard rapida del watcher" },
-      { command: "latest", description: "Ultimi prodotti visti" },
-      { command: "why", description: "Spiega un prodotto visto" },
-      { command: "replay", description: "Reinvia prodotti gia visti" },
-      { command: "profile", description: "Applica un profilo operativo" },
-      { command: "help", description: "Guida completa dei comandi" },
-      { command: "fast", description: "Profilo veloce o conservativo" },
-      { command: "adaptive", description: "Scheduler adattivo on/off" },
-      { command: "panic", description: "Panic mode on, off o temporaneo" },
-      { command: "notify_all", description: "Segnala ogni prodotto on/off" },
-      { command: "notify_all_window", description: "Fascia oraria notify-all" },
-      { command: "min_score", description: "Imposta soglia score" },
-      { command: "min_value", description: "Imposta soglia valore stimato" },
-      { command: "strict", description: "Strict mode on/off" },
-      { command: "lang", description: "Lingua bot it/en" }
-    ];
-  }
-
-  return [
-    { command: "menu", description: "Open the button control panel" },
-    { command: "status", description: "Live status and last cycle" },
-    { command: "config", description: "Current effective configuration" },
-    { command: "dashboard", description: "Quick watcher dashboard" },
-    { command: "latest", description: "Latest seen products" },
-    { command: "why", description: "Explain a seen product" },
-    { command: "replay", description: "Replay already seen products" },
-    { command: "profile", description: "Apply an operating profile" },
-    { command: "help", description: "Full command guide" },
-    { command: "fast", description: "Fast or conservative profile" },
-    { command: "adaptive", description: "Adaptive scheduler on/off" },
-    { command: "panic", description: "Panic mode on, off, or temporary" },
-    { command: "notify_all", description: "Notify every product on/off" },
-    { command: "notify_all_window", description: "Notify-all time window" },
-    { command: "min_score", description: "Set score threshold" },
-    { command: "min_value", description: "Set estimated value threshold" },
-    { command: "strict", description: "Strict mode on/off" },
-    { command: "lang", description: "Bot language it/en" }
-  ];
-}
-
-function helpMessage(language) {
-  if (language === "it") {
-    return [
-      "✨ Vine Watcher Control",
-      "Ti ascolto da qui: puoi chiedermi lo stato, cambiare soglie e aprire il pannello rapido.",
-      "",
-      "📌 Comandi principali:",
-      "/menu - apre il pannello con pulsanti rapidi",
-      "/status - ti dico come sto lavorando ora",
-      "/config - mostra la configurazione efficace",
-      "/dashboard - riepilogo veloce di cicli e prodotti",
-      "/latest 10 - ultimi prodotti visti",
-      "/latest present 10 - prodotti ancora visibili su Vine",
-      "/why testo - capiamo perche un prodotto e stato notificato o ignorato",
-      "/replay testo 3 - reinvia prodotti gia visti",
-      "/replay present 20 - reinvia i prodotti visibili adesso",
-      "/profile balanced|conservative|drop|notify-all - profilo operativo",
-      "/help - mostra questa guida",
-      "/lang it|en - cambia lingua",
-      "",
-      "🔔 Notifiche:",
-      "/notify_all on|off - segnala tutto sempre",
-      "/notify_all always - segnala tutto 24/7 e disattiva la fascia oraria",
-      "/notify_all_window 09:00-22:30 - segnala tutto solo in fascia oraria",
-      "/notify_all_window off - disattiva la fascia notify-all",
-      "/min_score 5 - soglia score",
-      "/min_value 35 - soglia valore stimato in euro",
-      "/strict on|off - strict mode",
-      "/strict_signals 2 0 - min positivi e max negativi",
-      "/max_notifications 10 - limite notifiche per ciclo",
-      "",
-      "⚡ Velocita:",
-      "/panic on|off - panic mode permanente on/off",
-      "/panic 30 - panic mode per 30 minuti",
-      "/panic_interval 5 0 - intervallo panic e jitter",
-      "/scan_interval 30 10 - intervallo normale e jitter",
-      "/adaptive on|off - scheduler adattivo",
-      "/adaptive 4 45 4 12 2 - idle dopo cicli, idle sec, active cicli, active sec, jitter",
-      "/fast on|off - profilo veloce o conservativo",
-      "",
-      "🧹 Manutenzione:",
-      "/reset key - rimuove un override runtime",
-      "/reset all - rimuove tutti gli override runtime",
-      "",
-      "💡 Esempi:",
-      "/notify_all_window 09:00-22:30",
-      "/min_score 20",
-      "/strict on",
-      "/fast on"
-    ].join("\n");
-  }
-
-  return [
-    "✨ Vine Watcher Control",
-    "I am listening here: ask for status, tune thresholds, or open the quick panel.",
-    "",
-    "📌 Core commands:",
-    "/menu - open the button control panel",
-    "/status - show how I am working right now",
-    "/config - show the effective configuration",
-    "/dashboard - quick summary of cycles and products",
-    "/latest 10 - latest seen products",
-    "/latest present 10 - products still visible on Vine",
-    "/why text - explain why a product was notified or ignored",
-    "/replay text 3 - resend already seen products",
-    "/replay present 20 - resend products visible right now",
-    "/profile balanced|conservative|drop|notify-all - operating profile",
-    "/help - show this guide",
-    "/lang it|en - change language",
-    "",
-    "🔔 Notifications:",
-    "/notify_all on|off - notify every product all the time",
-    "/notify_all always - notify every product 24/7 and clear the daily window",
-    "/notify_all_window 09:00-22:30 - notify every product only during a daily window",
-    "/notify_all_window off - disable the notify-all window",
-    "/min_score 5 - score threshold",
-    "/min_value 35 - estimated value threshold in euro",
-    "/strict on|off - strict mode",
-    "/strict_signals 2 0 - min positive and max negative signals",
-    "/max_notifications 10 - notification limit per cycle",
-    "",
-    "⚡ Speed:",
-    "/panic on|off - permanent panic mode on/off",
-    "/panic 30 - panic mode for 30 minutes",
-    "/panic_interval 5 0 - panic interval and jitter",
-    "/scan_interval 30 10 - normal interval and jitter",
-    "/adaptive on|off - adaptive scheduler",
-    "/adaptive 4 45 4 12 2 - idle after cycles, idle sec, active cycles, active sec, jitter",
-    "/fast on|off - fast or conservative profile",
-    "",
-    "🧹 Maintenance:",
-    "/reset key - remove one runtime override",
-    "/reset all - remove all runtime overrides",
-    "",
-    "💡 Examples:",
-    "/notify_all_window 09:00-22:30",
-    "/min_score 20",
-    "/strict on",
-    "/fast on"
-  ].join("\n");
 }
 
 class TelegramControl {
@@ -428,7 +198,14 @@ class TelegramControl {
   }
 
   async registerCommands(language = this.language()) {
-    await this.telegram.setCommands(controlCommands(language));
+    const commands = controlCommands(language);
+    await this.telegram.setCommands(commands);
+    const extra = this.extension?.commands?.(language);
+    if (extra?.length) {
+      await this.telegram.setCommands([...commands, ...extra], {
+        scope: { type: "chat", chat_id: this.getConfig().telegramChatId }
+      });
+    }
     await this.telegram.setChatMenuButton();
     this.logger.info(`Telegram command menu registered in ${language}`);
   }
@@ -493,11 +270,12 @@ class TelegramControl {
 
     const chatId = String(message.chat && message.chat.id ? message.chat.id : "");
     const allowedChatId = String(this.getConfig().telegramChatId || "");
-    if (chatId !== allowedChatId) {
+    if (!chatId || chatId !== allowedChatId) {
       this.logger.warn(`Ignoring Telegram control message from unauthorized chat ${chatId || "unknown"}`);
       return;
     }
 
+    if (parseCommand(text)) this.pendingEdit = null;
     const response = await this.executeCommand(text);
     await this.sendResponse(response);
   }
@@ -508,7 +286,7 @@ class TelegramControl {
     const messageId = message && message.message_id;
     const allowedChatId = String(this.getConfig().telegramChatId || "");
 
-    if (chatId !== allowedChatId) {
+    if (!chatId || chatId !== allowedChatId) {
       this.logger.warn(`Ignoring Telegram control callback from unauthorized chat ${chatId || "unknown"}`);
       if (callbackQuery.id) {
         await this.telegram.answerCallbackQuery(callbackQuery.id, "Unauthorized").catch(() => {});
@@ -516,65 +294,22 @@ class TelegramControl {
       return;
     }
 
-    const data = String(callbackQuery.data || "");
-    const language = this.language();
-    let text = "";
-    let options = {};
-    let toast = language === "it" ? "✅ Fatto" : "✅ Done";
-
-    if (data === "vw:menu") {
-      ({ text, options } = this.menuResponse(language));
-    } else if (data === "vw:status") {
-      text = this.formatStatus(language);
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-    } else if (data === "vw:config") {
-      text = this.formatConfig(language);
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-    } else if (data === "vw:dashboard") {
-      text = this.formatDashboard(language);
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-    } else if (data === "vw:latest") {
-      text = this.formatLatest(language, "all", 8);
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-    } else if (data === "vw:help") {
-      text = helpMessage(language);
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-    } else if (CALLBACK_COMMANDS[data]) {
-      const result = await this.executeCommand(CALLBACK_COMMANDS[data], {
-        fromCallback: true
-      });
-      const nextLanguage = this.language();
-      const response = this.menuResponse(nextLanguage, typeof result === "string" ? result : "");
-      text = response.text;
-      options = response.options;
-      toast = nextLanguage === "it" ? "✅ Aggiornato" : "✅ Updated";
-    } else {
-      text = language === "it"
-        ? "🤔 Questa azione non la riconosco ancora. Torna al menu e riproviamo."
-        : "🤔 I do not recognize this action yet. Go back to the menu and try again.";
-      options = {
-        reply_markup: this.backKeyboard(language)
-      };
-      toast = language === "it" ? "Azione non valida" : "Invalid action";
-    }
-
+    // Stop the client spinner even when a view needs a database query or a network call.
     if (callbackQuery.id) {
-      await this.telegram.answerCallbackQuery(callbackQuery.id, toast).catch((error) => {
+      await this.telegram.answerCallbackQuery(callbackQuery.id).catch((error) => {
         this.logger.warn(`Telegram callback answer failed: ${error.message}`);
       });
     }
-
-    await this.editOrSend(chatId, messageId, text, options);
+    const language = this.language();
+    let response;
+    try {
+      response = await route(this, String(callbackQuery.data || ""), language, messageId, callbackQuery.from?.id);
+    } catch (error) {
+      this.logger.warn(`Telegram panel failed: ${error.message}`);
+      response = view(language === "it" ? "Impossibile aprire questa schermata." : "Could not open this view.",
+        [[button("Menu", "vw:menu")]]);
+    }
+    await this.editOrSend(chatId, messageId, response.text, response.options);
   }
 
   async sendResponse(response) {
@@ -583,6 +318,10 @@ class TelegramControl {
     }
     if (typeof response === "string") {
       await this.telegram.sendText(response);
+      return;
+    }
+    if (Array.isArray(response)) {
+      for (const part of response) await this.sendResponse(part);
       return;
     }
     await this.telegram.sendText(response.text, response.options || {});
@@ -601,6 +340,13 @@ class TelegramControl {
           return;
         }
         this.logger.warn(`Telegram menu edit failed, sending a new message: ${error.message}`);
+        if (this.pendingEdit?.messageId === messageId) {
+          // A confirmation must never move to another message.
+          this.pendingEdit = null;
+          const home = panel(this, "vw:menu", this.language());
+          text = home.text;
+          options = home.options;
+        }
       }
     }
 
@@ -619,23 +365,21 @@ class TelegramControl {
 
     const { command, args } = parsed;
 
-    if (command === "/start" || command === "/menu") {
-      return this.menuResponse(language);
-    }
-    if (command === "/help" || command === "/aiuto") {
-      return helpMessage(language);
+    const extra = this.extension?.command?.(this, parsed, text, language);
+    if (extra) return extra;
+    const pages = {
+      "/start": "menu", "/menu": "menu", "/help": "help", "/aiuto": "help",
+      "/status": "status", "/stato": "status", "/dashboard": "dashboard", "/config": "config",
+      "/latest": "latest", "/notifications": "notifications", "/scan": "scan",
+      "/settings": "settings", "/profile": "profiles", "/lang": "language",
+      "/language": "language", "/lingua": "language", "/why": "latest"
+    };
+    if (Object.hasOwn(pages, command) && (!args.length || ["/start", "/menu", "/status", "/stato",
+      "/dashboard", "/config", "/help", "/aiuto", "/notifications", "/scan", "/settings"].includes(command))) {
+      return panel(this, `vw:${pages[command]}`, language);
     }
     if (command === "/lang" || command === "/language" || command === "/lingua") {
       return this.commandLanguage(args, language, options);
-    }
-    if (command === "/status" || command === "/stato") {
-      return this.formatStatus(this.language());
-    }
-    if (command === "/config") {
-      return this.formatConfig(this.language());
-    }
-    if (command === "/dashboard") {
-      return this.formatDashboard(this.language());
     }
     if (command === "/latest") {
       return this.commandLatest(args, this.language());
@@ -696,140 +440,6 @@ class TelegramControl {
       : `🤔 I do not know this command yet: ${command}\nTry /menu or /help.`;
   }
 
-  menuResponse(language, actionResult = "") {
-    return {
-      text: this.formatMenu(language, actionResult),
-      options: {
-        reply_markup: this.menuKeyboard(language)
-      }
-    };
-  }
-
-  menuKeyboard(language) {
-    const labels =
-      language === "it"
-        ? {
-            status: "📊 Status",
-            config: "⚙️ Config",
-            refresh: "🔄 Aggiorna",
-            dashboard: "🧭 Dashboard",
-            latest: "🧾 Ultimi",
-            fastOn: "⚡ Fast ON",
-            fastOff: "🧘 Fast OFF",
-            adaptiveOn: "🧠 Adaptive ON",
-            adaptiveOff: "🛑 Adaptive OFF",
-            adaptiveDefault: "✨ Adaptive smart",
-            notifyAlways: "🌍 Tutto 24/7",
-            notifyOn: "🔔 Tutto ON",
-            notifyOff: "🔕 Tutto OFF",
-            windowOff: "🕘 Finestra OFF",
-            panic30: "🚀 Panic 30m",
-            panicOff: "🛬 Panic OFF",
-            score5: "🎯 Score 5",
-            value35: "💶 Valore 35",
-            strictOn: "🧪 Strict ON",
-            strictOff: "🌤️ Strict OFF",
-            profileBalanced: "🎛️ Balanced",
-            profileDrop: "🚀 Drop",
-            profileNotifyAll: "🌍 Notify-all",
-            italian: "🇮🇹 Italiano",
-            english: "🇬🇧 English",
-            help: "❔ Help"
-          }
-        : {
-            status: "📊 Status",
-            config: "⚙️ Config",
-            refresh: "🔄 Refresh",
-            dashboard: "🧭 Dashboard",
-            latest: "🧾 Latest",
-            fastOn: "⚡ Fast ON",
-            fastOff: "🧘 Fast OFF",
-            adaptiveOn: "🧠 Adaptive ON",
-            adaptiveOff: "🛑 Adaptive OFF",
-            adaptiveDefault: "✨ Adaptive smart",
-            notifyAlways: "🌍 All 24/7",
-            notifyOn: "🔔 All ON",
-            notifyOff: "🔕 All OFF",
-            windowOff: "🕘 Window OFF",
-            panic30: "🚀 Panic 30m",
-            panicOff: "🛬 Panic OFF",
-            score5: "🎯 Score 5",
-            value35: "💶 Value 35",
-            strictOn: "🧪 Strict ON",
-            strictOff: "🌤️ Strict OFF",
-            profileBalanced: "🎛️ Balanced",
-            profileDrop: "🚀 Drop",
-            profileNotifyAll: "🌍 Notify-all",
-            italian: "🇮🇹 Italiano",
-            english: "🇬🇧 English",
-            help: "❔ Help"
-          };
-
-    return {
-      inline_keyboard: [
-        [
-          { text: labels.status, callback_data: "vw:status" },
-          { text: labels.config, callback_data: "vw:config" },
-          { text: labels.refresh, callback_data: "vw:menu" }
-        ],
-        [
-          { text: labels.dashboard, callback_data: "vw:dashboard" },
-          { text: labels.latest, callback_data: "vw:latest" }
-        ],
-        [
-          { text: labels.fastOn, callback_data: "vw:fast:on" },
-          { text: labels.fastOff, callback_data: "vw:fast:off" }
-        ],
-        [
-          { text: labels.adaptiveOn, callback_data: "vw:adaptive:on" },
-          { text: labels.adaptiveOff, callback_data: "vw:adaptive:off" },
-          { text: labels.adaptiveDefault, callback_data: "vw:adaptive:default" }
-        ],
-        [
-          { text: labels.notifyAlways, callback_data: "vw:notify_all:always" },
-          { text: labels.notifyOn, callback_data: "vw:notify_all:on" },
-          { text: labels.notifyOff, callback_data: "vw:notify_all:off" },
-          { text: labels.windowOff, callback_data: "vw:notify_all_window:off" }
-        ],
-        [
-          { text: labels.panic30, callback_data: "vw:panic:30" },
-          { text: labels.panicOff, callback_data: "vw:panic:off" }
-        ],
-        [
-          { text: labels.score5, callback_data: "vw:score:5" },
-          { text: labels.value35, callback_data: "vw:value:35" }
-        ],
-        [
-          { text: labels.strictOn, callback_data: "vw:strict:on" },
-          { text: labels.strictOff, callback_data: "vw:strict:off" }
-        ],
-        [
-          { text: labels.profileBalanced, callback_data: "vw:profile:balanced" },
-          { text: labels.profileDrop, callback_data: "vw:profile:drop" },
-          { text: labels.profileNotifyAll, callback_data: "vw:profile:notify-all" }
-        ],
-        [
-          { text: labels.italian, callback_data: "vw:lang:it" },
-          { text: labels.english, callback_data: "vw:lang:en" },
-          { text: labels.help, callback_data: "vw:help" }
-        ]
-      ]
-    };
-  }
-
-  backKeyboard(language) {
-    return {
-      inline_keyboard: [
-        [
-          {
-            text: language === "it" ? "⬅️ Torna al menu" : "⬅️ Back to menu",
-            callback_data: "vw:menu"
-          }
-        ]
-      ]
-    };
-  }
-
   async commandLanguage(args, language) {
     const nextLanguage = normalizeLanguage(args[0], "");
     if (!nextLanguage) {
@@ -853,6 +463,11 @@ class TelegramControl {
 
   commandNotifyAll(args, language) {
     const value = String(args[0] || "").trim().toLowerCase();
+    if (value === "filtered") {
+      this.storage.setSetting("notify_all_products", "false");
+      this.storage.setSetting("notify_all_products_window", "");
+      return this.ok(language, "notify_all_products=false, notify_all_products_window=off");
+    }
     if (["always", "24/7", "247", "allday", "all-day"].includes(value)) {
       this.storage.setSetting("notify_all_products", "true");
       this.storage.setSetting("notify_all_products_window", "");
@@ -1020,7 +635,7 @@ class TelegramControl {
   commandProfile(args, language) {
     const requested = String(args[0] || "").trim().toLowerCase();
     const profileName = requested === "notifyall" || requested === "all" ? "notify-all" : requested;
-    const profile = CONTROL_PROFILES[profileName];
+    const profile = Object.hasOwn(CONTROL_PROFILES, profileName) && CONTROL_PROFILES[profileName];
     if (!profile) {
       const names = Object.keys(CONTROL_PROFILES).join(", ");
       return language === "it"
@@ -1053,10 +668,13 @@ class TelegramControl {
         : `🔎 I cannot find saved products for: ${query}`;
     }
 
-    return this.formatWhyProduct(matches[0], language, {
-      query,
+    const item = matches[0];
+    return view(this.formatWhyProduct(item, language, {
       extraMatches: Math.max(0, matches.length - 1)
-    });
+    }), [
+      ...(this.extension?.productButtons?.(language, "all", 0, item.id) || []),
+      ui(language).nav("vw:latest")
+    ]);
   }
 
   async commandReplay(args, language) {
@@ -1122,7 +740,7 @@ class TelegramControl {
 
   commandReset(args, language) {
     const key = String(args[0] || "").trim().toLowerCase();
-    const keys = RESET_ALIASES[key] || (USER_SETTING_KEYS.includes(key) ? [key] : null);
+    const keys = Object.hasOwn(RESET_ALIASES, key) ? RESET_ALIASES[key] : (USER_SETTING_KEYS.includes(key) ? [key] : null);
     if (!keys) {
       const allowed = [...new Set([...Object.keys(RESET_ALIASES), ...USER_SETTING_KEYS])].sort().join(", ");
       return language === "it" ? `🧹 Dimmi cosa ripulire: /reset key oppure /reset all\nKey: ${allowed}` : `🧹 Tell me what to clean up: /reset key or /reset all\nKeys: ${allowed}`;
@@ -1188,247 +806,48 @@ class TelegramControl {
       `📚 ${language === "it" ? "Vista" : "View"}: ${modeLabel(mode, language)}`,
       `🔢 ${language === "it" ? "Mostrati" : "Shown"}: ${products.length}`,
       "",
-      ...products.map((product, index) => this.formatProductLine(product, index + 1, language)).join("\n\n").split("\n"),
+      ...products.map((product, index) => this.formatProductLine(product, index + 1, language)),
       "",
       language === "it" ? "💡 Usa /why testo per capire un prodotto." : "💡 Use /why text to explain a product."
     ].join("\n");
   }
 
   formatWhyProduct(product, language, details = {}) {
+    const { t } = ui(language);
     const config = this.getConfig();
     const scoring = this.scoreStoredProduct(product, config);
     const triggers = notificationTriggers(product, scoring, config);
-    const blockers = notificationBlockers(product, scoring, config, Number(product.notified) === 1);
-    const reasons = scoring.reasons && scoring.reasons.length > 0 ? scoring.reasons : ["no scoring reasons"];
-    const title = product.title || "Untitled product";
-    const extra =
-      details.extraMatches > 0
-        ? language === "it"
-          ? `Ho trovato anche altri ${details.extraMatches} match; ti mostro il piu recente.`
-          : `I also found ${details.extraMatches} other matches; showing the most recent one.`
-        : null;
-
-    const lines =
-      language === "it"
-        ? [
-            "🔎 Perché questo prodotto?",
-            extra ? `ℹ️ ${extra}` : null,
-            "",
-            `📦 ${compactText(title, 180)}`,
-            "",
-            `📍 Sezione: ${product.section || "n/a"}`,
-            `🆔 ASIN: ${product.asin || "n/a"}`,
-            `🎯 Score: ${scoreBadge(scoring.score)} ${scoring.score}`,
-            `📡 Segnali: ${scoring.positiveSignals || 0} positivi / ${scoring.negativeSignals || 0} negativi`,
-            `💶 Valore stimato: ${formatEuro(product.estimated_value_eur)}`,
-            `🔄 Lookup valore: ${product.value_lookup_status || "non necessario"} ` +
-              `(${product.value_lookup_attempts || 0} tentativi${product.value_lookup_next_at ? `, prossimo ${shortDate(product.value_lookup_next_at)}` : ""})`,
-            `🔔 Stato: ${notifiedBadge(product.notified, language)}`,
-            `🕒 Visto: ${shortDate(product.first_seen_at)} → ${shortDate(product.last_seen_at)}`,
-            "",
-            "🚦 Trigger attuali",
-            ...(triggers.length > 0 ? triggers.map((trigger) => `✅ ${trigger}`) : ["🫙 nessuno"]),
-            "",
-            "🧱 Blocchi / note",
-            ...blockers.map((blocker) => (blocker === "no blockers" ? "✅ nessun blocco" : `⚠️ ${blocker}`)),
-            "",
-            "🧠 Ragioni score",
-            ...reasons.slice(0, 8).map((reason) => `✨ ${reason}`)
-          ]
-        : [
-            "🔎 Why this product?",
-            extra ? `ℹ️ ${extra}` : null,
-            "",
-            `📦 ${compactText(title, 180)}`,
-            "",
-            `📍 Section: ${product.section || "n/a"}`,
-            `🆔 ASIN: ${product.asin || "n/a"}`,
-            `🎯 Score: ${scoreBadge(scoring.score)} ${scoring.score}`,
-            `📡 Signals: ${scoring.positiveSignals || 0} positive / ${scoring.negativeSignals || 0} negative`,
-            `💶 Estimated value: ${formatEuro(product.estimated_value_eur)}`,
-            `🔄 Value lookup: ${product.value_lookup_status || "not needed"} ` +
-              `(${product.value_lookup_attempts || 0} attempts${product.value_lookup_next_at ? `, next ${shortDate(product.value_lookup_next_at)}` : ""})`,
-            `🔔 State: ${notifiedBadge(product.notified, language)}`,
-            `🕒 Seen: ${shortDate(product.first_seen_at)} → ${shortDate(product.last_seen_at)}`,
-            "",
-            "🚦 Current triggers",
-            ...(triggers.length > 0 ? triggers.map((trigger) => `✅ ${trigger}`) : ["🫙 none"]),
-            "",
-            "🧱 Blockers / notes",
-            ...blockers.map((blocker) => (blocker === "no blockers" ? "✅ no blockers" : `⚠️ ${blocker}`)),
-            "",
-            "🧠 Score reasons",
-            ...reasons.slice(0, 8).map((reason) => `✨ ${reason}`)
-          ];
-
-    return lines.filter((line) => line !== null && line !== undefined).join("\n");
-  }
-
-  formatDashboard(language) {
-    const stats = this.storage.getStats ? this.storage.getStats() : { totals: {}, topProducts: [] };
-    const cycles = this.storage.recentScanCycles ? this.storage.recentScanCycles(5) : [];
-    const latest = this.storage.recentProducts ? this.storage.recentProducts({ mode: "all", limit: 5 }) : [];
-    const status = this.getStatus();
-    const memory = status.memory;
-    const totals = stats.totals || {};
-    const cycleLines = cycles.length > 0
-      ? cycles.map((cycle) => {
-          const label = cycle.outcome || "n/a";
-          return (
-            `${outcomeBadge(label)} ${shortDate(cycle.completed_at)} · ` +
-            `👀 ${cycle.scanned} · 🆕 ${cycle.new_products} · 🔔 ${cycle.notified} · ${label}`
-          );
-        })
-      : [language === "it" ? "🫙 nessun ciclo salvato" : "🫙 no saved cycles"];
-    const latestLines =
-      latest.length > 0
-        ? latest.map((product, index) => this.formatProductLine(product, index + 1, language))
-        : [language === "it" ? "🫙 nessun prodotto salvato" : "🫙 no saved products"];
-    const memoryLine = memory
-      ? `🧠 ${memory.source || "rss"}: ${memory.usedMb ?? memory.processTreeRssMb} / ${memory.effectiveThresholdMb || memory.thresholdMb || "n/a"} MiB ` +
-        `(baseline ${memory.baselineMb || "n/a"} MiB)`
-      : "🧠 Memory tree: n/a";
-
-    return (
-      language === "it"
-        ? [
-            "🧭 Vine Watcher dashboard",
-            "",
-            "📦 Archivio",
-            `• Prodotti salvati: ${totals.total || 0}`,
-            `• Prodotti notificati: ${totals.notified || 0}`,
-            `• Score massimo storico: ${totals.max_score === null || totals.max_score === undefined ? "n/a" : totals.max_score}`,
-            memoryLine,
-            "",
-            "🕒 Ultimi cicli",
-            ...cycleLines,
-            "",
-            "📌 Ultimi prodotti",
-            ...latestLines.join("\n\n").split("\n")
-          ]
-        : [
-            "🧭 Vine Watcher dashboard",
-            "",
-            "📦 Archive",
-            `• Saved products: ${totals.total || 0}`,
-            `• Notified products: ${totals.notified || 0}`,
-            `• Best stored score: ${totals.max_score === null || totals.max_score === undefined ? "n/a" : totals.max_score}`,
-            memoryLine,
-            "",
-            "🕒 Recent cycles",
-            ...cycleLines,
-            "",
-            "📌 Latest products",
-            ...latestLines.join("\n\n").split("\n")
-          ]
-    ).join("\n");
-  }
-
-  formatMenu(language, actionResult = "") {
-    const config = this.getConfig();
-    const status = this.getStatus();
-    const lastCycle = status.lastCycle;
-    const lines =
-      language === "it"
-        ? [
-            "🚀 Vine Watcher Control Panel",
-            "Sto tenendo d'occhio Vine. Ecco come sono messo adesso:",
-            "",
-            `🔔 Notify all ora: ${boolText(notifyAllActive(config), language)}`,
-            `🌍 Notify all 24/7: ${boolText(config.notifyAllProducts, language)}`,
-            `🕘 Finestra notify-all: ${formatWindow(config.notifyAllProductsWindow, language)}`,
-            `🎯 Score minimo: ${config.minScoreToNotify}`,
-            `💶 Valore minimo: ${formatEuro(config.minValueToNotifyEur)}`,
-            `🧪 Strict mode: ${boolText(config.strictNotifyMode, language)} ` +
-              `(${config.strictMinPositiveSignals}+ / ${config.strictMaxNegativeSignals}-)`,
-            `⚡ Panic mode: ${boolText(isPanicActive(config), language)} ` +
-              `(${config.panicScanIntervalSeconds}s + ${config.panicScanJitterSeconds}s jitter)`,
-            `🧠 Adaptive: ${boolText(config.adaptiveScanEnabled, language)} ` +
-              `(active ${config.adaptiveActiveIntervalSeconds}s, idle ${config.adaptiveIdleIntervalSeconds}s)`
-          ]
-        : [
-            "🚀 Vine Watcher Control Panel",
-            "I am watching Vine. Here is the current setup:",
-            "",
-            `🔔 Notify all now: ${boolText(notifyAllActive(config), language)}`,
-            `🌍 Notify all 24/7: ${boolText(config.notifyAllProducts, language)}`,
-            `🕘 Notify-all window: ${formatWindow(config.notifyAllProductsWindow, language)}`,
-            `🎯 Min score: ${config.minScoreToNotify}`,
-            `💶 Min value: ${formatEuro(config.minValueToNotifyEur)}`,
-            `💶 Vine value lookup: ${boolText(config.detailValueLookupEnabled, language)} ` +
-              `(${config.detailValueLookupMaxPerCycle}/cycle, min ${seconds(config.detailValueLookupMinIntervalMs)})`,
-            `🧪 Strict mode: ${boolText(config.strictNotifyMode, language)} ` +
-              `(${config.strictMinPositiveSignals}+ / ${config.strictMaxNegativeSignals}-)`,
-            `⚡ Panic mode: ${boolText(isPanicActive(config), language)} ` +
-              `(${config.panicScanIntervalSeconds}s + ${config.panicScanJitterSeconds}s jitter)`,
-            `🧠 Adaptive: ${boolText(config.adaptiveScanEnabled, language)} ` +
-              `(active ${config.adaptiveActiveIntervalSeconds}s, idle ${config.adaptiveIdleIntervalSeconds}s)`
-          ];
-
-    if (lastCycle) {
-      lines.push("", ...formatLastCycle(lastCycle, language));
-    }
-
-    if (actionResult) {
-      lines.push("", language === "it" ? "✅ Ultima azione:" : "✅ Last action:", actionResult);
-    }
-
-    lines.push("", language === "it" ? "👇 Scegli un'azione:" : "👇 Choose an action:");
-    return lines.join("\n");
-  }
-
-  formatStatus(language) {
-    const config = this.getConfig();
-    const status = this.getStatus();
-    const lastCycle = status.lastCycle;
-    const lines =
-      language === "it"
-        ? [
-            "📊 Vine Watcher status",
-            "Sono operativo. Questa è la foto del momento:",
-            "",
-            `🔔 Notify all ora: ${boolText(notifyAllActive(config), language)}`,
-            `🌍 Notify all 24/7: ${boolText(config.notifyAllProducts, language)}`,
-            `🕘 Finestra notify-all: ${formatWindow(config.notifyAllProductsWindow, language)}`,
-            `🎯 Score minimo: ${config.minScoreToNotify}`,
-            `💶 Valore minimo: ${formatEuro(config.minValueToNotifyEur)}`,
-            `🧪 Strict mode: ${boolText(config.strictNotifyMode, language)} ` +
-              `(${config.strictMinPositiveSignals}+ / ${config.strictMaxNegativeSignals}-)`,
-            `⚡ Panic mode: ${boolText(isPanicActive(config), language)}`,
-            `⏱️ Intervallo panic: ${config.panicScanIntervalSeconds}s + ${config.panicScanJitterSeconds}s jitter`,
-            `🧠 Adaptive: ${boolText(config.adaptiveScanEnabled, language)} ` +
-              `(active ${config.adaptiveActiveIntervalSeconds}s, idle ${config.adaptiveIdleIntervalSeconds}s)`,
-            `📣 Limite notifiche per giro: ${config.maxNotificationsPerCycle}`
-          ]
-        : [
-            "📊 Vine Watcher status",
-            "I am running. Here is the current snapshot:",
-            "",
-            `🔔 Notify all now: ${boolText(notifyAllActive(config), language)}`,
-            `🌍 Notify all 24/7: ${boolText(config.notifyAllProducts, language)}`,
-            `🕘 Notify-all window: ${formatWindow(config.notifyAllProductsWindow, language)}`,
-            `🎯 Min score: ${config.minScoreToNotify}`,
-            `💶 Min value: ${formatEuro(config.minValueToNotifyEur)}`,
-            `💶 Vine value lookup: ${boolText(config.detailValueLookupEnabled, language)} ` +
-              `(${config.detailValueLookupMaxPerCycle}/cycle, min ${seconds(config.detailValueLookupMinIntervalMs)})`,
-            `🧪 Strict mode: ${boolText(config.strictNotifyMode, language)} ` +
-              `(${config.strictMinPositiveSignals}+ / ${config.strictMaxNegativeSignals}-)`,
-            `⚡ Panic mode: ${boolText(isPanicActive(config), language)}`,
-            `⏱️ Panic interval: ${config.panicScanIntervalSeconds}s + ${config.panicScanJitterSeconds}s jitter`,
-            `🧠 Adaptive: ${boolText(config.adaptiveScanEnabled, language)} ` +
-              `(active ${config.adaptiveActiveIntervalSeconds}s, idle ${config.adaptiveIdleIntervalSeconds}s)`,
-            `📣 Notification limit per sweep: ${config.maxNotificationsPerCycle}`
-          ];
-
-    if (status.outbox) {
-      const { pending, oldestSeconds } = status.outbox;
-      lines.push(language === "it"
-        ? `Telegram in coda: ${pending}${pending ? " (da " + oldestSeconds + "s)" : ""}`
-        : `Telegram queued: ${pending}${pending ? " (oldest " + oldestSeconds + "s)" : ""}`);
-    }
-    lines.push("", ...formatLastCycle(lastCycle, language));
-
-    return lines.join("\n");
+    const blockers = notificationBlockers(product, scoring, config);
+    const labels = {
+      already_notified: t("già notificato", "already notified"),
+      notified: t("notificato", "notified"),
+      no_trigger: t("nessuna soglia raggiunta", "no trigger"),
+      candidate: t("candidato", "candidate"),
+      notification_limit: t("limite per ciclo", "scan limit"),
+      telegram_failed: t("invio fallito", "delivery failed"),
+      dry_run_would_notify: t("simulazione", "preview")
+    };
+    const previous = product.last_decision;
+    const saved = parseJsonArray(product.last_triggers_json);
+    const notes = saved.length ? saved : parseJsonArray(product.last_blockers_json).filter(s => s !== "no blockers");
+    return [
+      compactText(product.title, 160),
+      [product.asin, product.section, formatEuro(product.estimated_value_eur)].filter(Boolean).join(" · "),
+      details.extraMatches ? t("Altri risultati: ", "More matches: ") + details.extraMatches : null,
+      "",
+      t("Ultima valutazione salvata", "Last stored assessment") + " · " + shortDate(product.last_seen_at) + " UTC",
+      previous ? labels[previous] || previous : t("Esito non registrato", "No recorded result"),
+      ...notes.slice(0, 3).map(note => compactText(note, 128)),
+      notifiedBadge(product.notified, language),
+      "",
+      t("Con le regole attuali", "Under current rules"),
+      t("Punteggio: ", "Score: ") + scoring.score + " · " + (scoring.positiveSignals || 0) +
+        " + / " + (scoring.negativeSignals || 0) + " −",
+      ...(triggers.length ? triggers : blockers).map(note => compactText(note, 128)),
+      ...(scoring.reasons || []).slice(0, 6).map(reason => "• " + compactText(reason, 120)),
+      product.value_lookup_status ? t("Ricerca valore: ", "Value lookup: ") + product.value_lookup_status +
+        " (" + (product.value_lookup_attempts || 0) + ")" : null
+    ].filter(line => line != null).join("\n");
   }
 
   formatConfig(language) {

@@ -695,7 +695,7 @@ class ProductStorage {
       });
   }
 
-  recentProducts({ limit = 10, mode = "all" } = {}) {
+  recentProducts({ limit = 10, mode = "all", summary = false } = {}) {
     const safeLimit = Math.max(1, Math.min(50, Number(limit) || 10));
     const clauses = {
       all: "",
@@ -713,7 +713,15 @@ class ProductStorage {
         : mode === "ignored"
           ? "ORDER BY score ASC, last_seen_at DESC"
           : "ORDER BY last_seen_at DESC";
-    const where = clauses[mode] === undefined ? clauses.all : clauses[mode];
+    const where = Object.hasOwn(clauses, mode) ? clauses[mode] : clauses.all;
+
+    if (summary) {
+      // Avoid reading full product payloads for a short list of button labels.
+      // Walk the time index for large historical sets, not the live inventory.
+      const byTime = ["gone", "notified"].includes(mode) ? "INDEXED BY idx_products_last_seen_at" : "";
+      return this.db.prepare(`SELECT id, title, asin, notified FROM products ${byTime}
+        ${where} ${order} LIMIT ?`).all(safeLimit);
+    }
 
     return this.db
       .prepare(
@@ -731,6 +739,15 @@ class ProductStorage {
          LIMIT ?`
       )
       .all(safeLimit);
+  }
+
+  archiveTotals() {
+    // Independent index lookups avoid the full analytics report on a menu tap.
+    return this.db.prepare(`SELECT
+      (SELECT COUNT(*) FROM products) AS total,
+      (SELECT COUNT(*) FROM products WHERE notified = 1) AS notified,
+      (SELECT COUNT(*) FROM products WHERE present_now = 1) AS present,
+      (SELECT MAX(score) FROM products) AS max_score`).get();
   }
 
   getStats() {
