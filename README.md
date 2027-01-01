@@ -147,10 +147,21 @@ TELEGRAM_CONTROL_LANGUAGE=en
 
 Only messages from the configured `TELEGRAM_CHAT_ID` are accepted. No inbound port, webhook, reverse proxy, or firewall rule is required.
 
-Useful commands:
+Send `/menu` to see the last scan, queued messages and current alert mode.
+Tap **Products** to browse the latest 50 items, change the view and open an
+item to compare its last stored decision with today's filters. **Status**
+shows section counts, memory and recent scans. **Alerts**, **Scanning**
+and **Settings** keep changes separate from browsing.
+
+Buttons show a preview before changing settings. Typed commands still apply
+immediately. See the [Telegram guide](docs/CONFIGURATION.md#telegram-control)
+for all commands.
 
 ```text
 /menu                         open the button control panel
+/notifications                manage alerts, thresholds and time windows
+/scan                         inspect scan intervals and presets
+/settings                     open profiles, language and configuration
 /help                         show the full command guide
 /lang it|en                   switch bot language
 /status                       live status and last scan summary
@@ -164,6 +175,7 @@ Useful commands:
 /profile balanced             apply conservative, balanced, drop, or notify-all presets
 /notify_all on|off            notify every product
 /notify_all always            notify every product 24/7 and clear the notify-all window
+/notify_all filtered          use filters only and clear the window
 /notify_all_window 09:00-22:30 schedule notify-all mode
 /min_score 5                  change score threshold
 /min_value 35                 change estimated value threshold
@@ -177,15 +189,13 @@ Useful commands:
 
 `/fast on` also enables two concurrent section scans and reusable Chromium tabs. `/fast off` restores serial scanning and closes tabs after use. See [notification timing and scanner settings](docs/CONFIGURATION.md#scanner) for the cadence and retry behavior.
 
-When Telegram Control starts it also registers the bot command menu, so Telegram clients can show native commands from the chat menu. `/menu` sends an inline button panel for the common actions.
-
 Diagnostic commands use the local SQLite history:
 
 - `/why maschera` explains the most recent matching saved product, including score, triggers, blockers, and notification state.
 - `/latest present 10` shows products that are still visible on Vine. Modes: `all`, `notified`, `unnotified`, `ignored`, `present`, `gone`, `reappeared`, or `top`.
 - `/replay bosch 3` manually resends saved products to Telegram and marks them as notified.
 - `/replay present 20` resends the products currently visible on Vine, useful when notify-all is enabled after products were already saved.
-- `/dashboard` summarizes stored products, recent cycles, and memory guard status.
+- `/dashboard` summarizes stored products and the last five cycles.
 
 ## Diagnostics And Health
 

@@ -655,6 +655,9 @@ async function testTelegramControlCommands() {
     }
   ];
   const fakeStorage = {
+    productById(id) {
+      return storedProducts.find(product => product.id === id);
+    },
     getSettings() {
       return { ...settings };
     },
@@ -695,14 +698,11 @@ async function testTelegramControlCommands() {
         }
       ];
     },
-    getStats() {
+    archiveTotals() {
       return {
-        totals: {
-          total: storedProducts.length,
-          notified: storedProducts.filter((product) => product.notified === 1).length,
-          max_score: 25
-        },
-        topProducts: storedProducts
+        total: storedProducts.length,
+        notified: storedProducts.filter((product) => product.notified === 1).length,
+        max_score: 25
       };
     },
     markNotified(productId) {
@@ -801,10 +801,10 @@ async function testTelegramControlCommands() {
 
   assert.match(helpMessage("it"), /Comandi principali/);
   const menu = await control.executeCommand("/menu");
-  assert.match(menu.text, /Control Panel/);
+  assert.match(menu.text, /Vine Watcher/);
   assert.ok(menu.options.reply_markup.inline_keyboard.length > 0);
-  assert.match(await control.executeCommand("/help"), /Vine Watcher Control/);
-  assert.match(await control.executeCommand("/status"), /Ultimo giro/);
+  assert.match((await control.executeCommand("/help")).text, /Comandi principali/);
+  assert.match((await control.executeCommand("/status")).text, /Ultimo ciclo/);
 
   assert.match(await control.executeCommand("/lang en"), /Language set/);
   assert.equal(settings.control_language, "en");
@@ -849,8 +849,8 @@ async function testTelegramControlCommands() {
   assert.equal(settings.browser_memory_recycle_mb, "1500");
   assert.match(await control.executeCommand("/latest 1"), /Bosch trapano smart/);
   assert.match(await control.executeCommand("/latest present 1"), /Bosch trapano smart/);
-  assert.match(await control.executeCommand("/dashboard"), /Saved products|Prodotti salvati/);
-  assert.match(await control.executeCommand("/why trapano"), /Bosch trapano smart/);
+  assert.match((await control.executeCommand("/dashboard")).text, /Saved products|Prodotti salvati/);
+  assert.match((await control.executeCommand("/why trapano")).text, /Bosch trapano smart/);
   assert.match(await control.executeCommand("/replay trapano 1"), /1\/1/);
   assert.equal(sentProducts.length, 1);
   assert.equal(storedProducts[0].notified, 1);
@@ -889,16 +889,11 @@ async function testTelegramControlCommands() {
   });
   assert.equal(sentMessages.length, 2);
   assert.ok(sentMessages[1].options.reply_markup.inline_keyboard.length > 0);
-  assert.ok(
-    sentMessages[1].options.reply_markup.inline_keyboard
-      .flat()
-      .some((button) => button.callback_data === "vw:notify_all:always")
-  );
-  assert.ok(
-    sentMessages[1].options.reply_markup.inline_keyboard
-      .flat()
-      .some((button) => button.callback_data === "vw:adaptive:default")
-  );
+  const keys = response => response.options.reply_markup.inline_keyboard.flat().map(b => b.callback_data);
+  assert.deepEqual(keys(sentMessages[1]), [
+    "vw:status", "vw:latest", "vw:notifications", "vw:scan", "vw:settings", "vw:help", "vw:menu"
+  ]);
+  assert.ok(keys(await control.executeCommand("/notifications")).includes("vw:notify_all:always"));
 
   await control.handleUpdate({
     update_id: 13,
@@ -911,9 +906,9 @@ async function testTelegramControlCommands() {
       }
     }
   });
-  assert.equal(settings.panic_mode, "false");
+  assert.equal(settings.panic_mode, "true", "Old buttons must not change settings without confirmation");
   assert.equal(editedMessages.length, 1);
-  assert.match(editedMessages[0].text, /Control Panel/);
+  assert.match(editedMessages[0].text, /Apply this change/);
   assert.equal(answeredCallbacks[0].id, "callback-1");
 
   await control.handleUpdate({
@@ -928,7 +923,7 @@ async function testTelegramControlCommands() {
     }
   });
   assert.equal(editedMessages.length, 2);
-  assert.match(editedMessages[1].text, /Vine Watcher status/);
+  assert.match(editedMessages[1].text, /Last scan/);
   assert.ok(editedMessages[1].options.reply_markup.inline_keyboard.length > 0);
 
   const sentBeforeUnchangedEdit = sentMessages.length;
@@ -953,6 +948,8 @@ async function testTelegramControlCommands() {
   assert.equal(sentMessages.length, sentBeforeUnchangedEdit);
   assert.equal(editedMessages.length, editedBeforeUnchangedEdit);
   assert.equal(answeredCallbacks[2].id, "callback-3");
+
+  await require("./test-control-menu")(control, storedProducts, settings, sentProducts);
 }
 
 function testTelegramFormatting() {

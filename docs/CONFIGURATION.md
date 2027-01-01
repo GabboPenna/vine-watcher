@@ -42,7 +42,25 @@ TELEGRAM_CONTROL_LANGUAGE=en
 
 The control loop uses Telegram long polling. You do not need a webhook, public URL, open port, reverse proxy, or TLS certificate.
 
-When the control loop starts, it registers Telegram's native command menu and sets the chat menu button to `commands`. Send `/menu` to open the inline button control panel.
+Send `/menu` or `/start` for the overview. The native command list contains
+seven shortcuts. The rest are available in the topic guides under `/help`.
+Tapping a button updates the same message. Refresh reads the current state;
+it does not trigger a scan.
+
+| Panel | What to check |
+| --- | --- |
+| Status | Last scan, failed sections, delivery queue and memory. Open the archive for recent cycles. |
+| Products | Browse five items per page, up to 50 per view. Tap a title to compare the last recorded decision with current rules. Use `/why` for older items. |
+| Alerts | All day, timed or filtered notifications. The value threshold is an alternative to the score, not an additional requirement. Strict mode applies to the score only. |
+| Scanning | Normal, adaptive and priority intervals. Priority overrides adaptive scanning. |
+| Settings | Language, profiles and the full effective configuration. |
+
+Setting buttons show a preview first. Confirm within two minutes on the
+same message, from the same user. Navigating away, starting another command
+or restarting cancels the pending change. Text commands apply immediately.
+For timed alerts, send `/notify_all off`, then `/notify_all_window 09:00-22:30`.
+Outside that window the normal filters still apply. Use `/notify_all filtered`
+to turn off both 24/7 and scheduled alerts without disabling filtered alerts.
 
 Security behavior:
 
@@ -55,6 +73,9 @@ Commands:
 
 ```text
 /menu
+/notifications
+/scan
+/settings
 /help
 /lang it|en
 /status
@@ -72,6 +93,7 @@ Commands:
 /profile notify-all
 /notify_all on|off
 /notify_all always
+/notify_all filtered
 /notify_all_window 09:00-22:30
 /notify_all_window off
 /min_score 5

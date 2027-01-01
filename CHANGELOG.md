@@ -6,6 +6,9 @@ This project uses semantic versioning.
 
 ## Unreleased
 
+- Replace the crowded Telegram keyboard with a short overview and separate status, product, alert, scanning and settings panels in English and Italian.
+- Browse products by view and compare the latest stored decision with the current filters. Preview and confirm setting changes from buttons, including older keyboards.
+
 ## [0.10.0] - 2026-12-31
 
 ### Added

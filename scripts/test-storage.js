@@ -164,7 +164,23 @@ function testLegacyMigrationAndReopen() {
   }
 }
 
-for (const test of [testLegacyLookupsAndIdentityPrecedence, testPreparedStatementsReadFreshRows,
+function testMenuQueries() {
+  const storage = fixture();
+  try {
+    assert.deepEqual(storage.archiveTotals(), { total: 0, notified: 0, present: 0, max_score: null });
+    addRow(storage, { asin: "FIRST" });
+    const id = addRow(storage, { asin: "SECOND", at: "2026-10-29T00:00:00.000Z" });
+    storage.db.prepare("UPDATE products SET present_now = 0, score = 7, notified = 1 WHERE id = ?").run(id);
+    assert.deepEqual(storage.archiveTotals(), { total: 2, notified: 1, present: 1, max_score: 7 });
+    for (const mode of ["all", "present", "gone", "reappeared", "notified", "unnotified", "ignored", "top"]) {
+      const full = storage.recentProducts({ mode });
+      assert.deepEqual(storage.recentProducts({ mode, summary: true }),
+        full.map(({ id, title, asin, notified }) => ({ id, title, asin, notified })));
+    }
+  } finally { storage.close(); }
+}
+
+for (const test of [testMenuQueries, testLegacyLookupsAndIdentityPrecedence, testPreparedStatementsReadFreshRows,
   testLegacyMigrationAndReopen]) {
   test();
   console.log(`OK ${test.name}`);
